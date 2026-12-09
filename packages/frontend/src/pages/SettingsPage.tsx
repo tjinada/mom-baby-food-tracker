@@ -18,6 +18,7 @@ interface Form {
   birthDate: string;
   target: string;
   showTarget: boolean;
+  spoonsPrepared: boolean;
   min: string;
   max: string;
 }
@@ -26,6 +27,7 @@ const toForm = (s: Settings): Form => ({
   birthDate: s.birthDate ?? '',
   target: String(s.dailyKcalTarget),
   showTarget: s.showKcalTarget !== false,
+  spoonsPrepared: s.formulaSpoons === 'prepared',
   min: String(s.reactionWindowHours.min),
   max: String(s.reactionWindowHours.max),
 });
@@ -79,6 +81,7 @@ export function SettingsPage() {
         birthDate: form.birthDate,
         dailyKcalTarget: target ?? settings.dailyKcalTarget,
         showKcalTarget: form.showTarget,
+        formulaSpoons: form.spoonsPrepared ? 'prepared' : 'ask',
         reactionWindowHours: { min, max },
       });
       await qc.invalidateQueries();
@@ -120,6 +123,19 @@ export function SettingsPage() {
         <p className="hint">
           This is a number you choose, ideally with your pediatrician or dietitian. The app never works out a target from age or weight.
           {form.showTarget ? ' Days with nothing logged, or with unknown calories, are shown as incomplete rather than as missing the target.' : ' With it off, Today and Insights show logged calories only.'}
+        </p>
+      </section>
+
+      <section className="card flex flex-col gap-3 p-4" aria-labelledby="set-formula">
+        <h2 id="set-formula" className="section-title">Formula in meals</h2>
+        <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3">
+          <span className="text-[15px] font-medium">Spoons of formula are already mixed</span>
+          <input type="checkbox" role="switch" className="h-6 w-6 shrink-0 accent-primary-600" checked={form.spoonsPrepared} onChange={(e) => set('spoonsPrepared', e.target.checked)} />
+        </label>
+        <p className="hint">
+          {form.spoonsPrepared
+            ? 'A line such as "4 tbsp formula" is read as formula already mixed with water, and the meal shows a "Prepared" tag on it. Write "formula powder", or use scoops, when you mean dry powder.'
+            : 'A line such as "4 tbsp formula" asks each time whether it is mixed formula or dry powder, because powder has about eight times the calories. Turn this on if your spoons are always mixed formula.'}
         </p>
       </section>
 

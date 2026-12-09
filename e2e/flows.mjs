@@ -13,7 +13,7 @@ const has = async (t) => (await body()).includes(t);
 const dump = async () => (await api('GET', '/_dump'));
 const only = process.argv[2];
 const step = async (name, fn) => { if (only && !name.includes(only)) return; try { await fn(); } catch (e) { check(name, false, String(e).split('\n').slice(0, 2).join(' ')); await p.screenshot({ path: `./shots/FAIL-${name.replace(/\W+/g, '_')}.png` }); } };
-const fresh = async () => { await api('POST', '/_reset'); await api('PUT', '/settings', { babyName: 'Kai', birthDate: '2026-01-27', dailyKcalTarget: 850, showKcalTarget: true, reactionWindowHours: { min: 2, max: 48 } }); for (const f of (await api('GET', '/foods')).filter(f => f.favorite)) await api('PUT', `/foods/${f._id}`, { favorite: false }); await p.goto(B + '/'); await p.evaluate(() => localStorage.clear()); };
+const fresh = async () => { await api('POST', '/_reset'); await api('PUT', '/settings', { babyName: 'Kai', birthDate: '2026-01-27', dailyKcalTarget: 850, showKcalTarget: true, formulaSpoons: 'ask', reactionWindowHours: { min: 2, max: 48 } }); for (const f of (await api('GET', '/foods')).filter(f => f.favorite)) await api('PUT', `/foods/${f._id}`, { favorite: false }); await p.goto(B + '/'); await p.evaluate(() => localStorage.clear()); };
 
 await step('01 formula is never guessed', async () => {
   await fresh(); await p.goto(B + '/log/meal?who=baby'); await w(500);
@@ -350,6 +350,30 @@ await step('13g a formula tin: powder and mixed figures are never swapped', asyn
   await api('POST', '/_label', {});
 });
 
+await step('01b spoons of formula can be set to mean mixed formula', async () => {
+  await fresh(); await p.goto(B + '/log/meal'); await w(700);
+  const note = '1 tbsp rice cereal\n4 tbsp formula\n1 tbsp almond butter\n1 tbsp water\n1 tbsp banana puree';
+  await p.fill('textarea', note); await w(800);
+  check('01b by default the formula line asks, and points to the setting', await p.getByRole('button', { name: 'Prepared (liquid)' }).count() === 1 && await has('you can set that once in Settings'));
+  await p.goto(B + '/settings'); await w(700);
+  const sw = p.getByRole('switch', { name: 'Spoons of formula are already mixed' });
+  check('01b the setting is off until chosen', !(await sw.isChecked()));
+  await sw.check(); await w(200);
+  check('01b the setting says how to still log powder', await has('Write "formula powder", or use scoops'));
+  await p.getByRole('button', { name: /^Save/ }).last().click(); await w(900);
+  check('01b saved on the server', (await api('GET', '/settings')).formulaSpoons === 'prepared');
+  await p.goto(B + '/log/meal'); await w(700);
+  await p.fill('textarea', note); await w(900);
+  const t = await body();
+  check('01b the line is read as prepared without asking, and tagged', await p.getByRole('button', { name: 'Prepared (liquid)' }).count() === 0 && t.includes('Formula, mixed') && /Prepared/.test(t), t.slice(0, 700));
+  check('01b 4 tbsp of mixed formula is about 40 kcal, not powder', /40 kcal/.test(t) && !/3\d\d kcal\n/.test(t.split('Formula, mixed')[1]?.slice(0, 60) ?? ''), t.split('Formula, mixed')[1]?.slice(0, 120));
+  await p.fill('textarea', '1 tbsp formula powder'); await w(800);
+  check('01b "formula powder" is still powder', await has('Dry powder') && await has('Formula powder'));
+  await p.fill('textarea', '10 g formula'); await w(800);
+  check('01b grams of formula still ask', await p.getByRole('button', { name: 'Prepared (liquid)' }).count() === 1);
+  await api('PUT', '/settings', { formulaSpoons: 'ask' });
+});
+
 await step('14 camera unavailable', async () => {
   await p.goto(B + '/foods'); await w(600); await p.getByRole('button', { name: 'Scan a package' }).click(); await w(500);
   check('14 camera does not start by itself', await p.getByRole('button', { name: 'Scan with the camera' }).count() === 1);
@@ -466,7 +490,7 @@ await step('24 visit summary', async () => {
 
 await step('settings target toggle', async () => {
   await fresh(); await p.goto(B + '/settings'); await w(700);
-  await p.getByRole('switch').uncheck(); await p.getByRole('button', { name: 'Save changes' }).click(); await w(800);
+  await p.getByRole('switch', { name: 'Show progress against a target' }).uncheck(); await p.getByRole('button', { name: 'Save changes' }).click(); await w(800);
   check('target can be switched off', (await api('GET', '/settings')).showKcalTarget === false);
   await p.goto(B + '/'); await w(700);
   check('Today without target shows no target text', !/of 850 kcal/.test(await body()));

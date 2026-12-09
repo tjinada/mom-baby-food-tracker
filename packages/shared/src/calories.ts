@@ -187,12 +187,14 @@ export function isEstimatedFood(food: Partial<Pick<Food, 'estimated' | 'source'>
  * "ask" means it does not say: "3.5 tbsp formula" could be liquid or powder, which differ about eightfold
  * in calories, so a person has to choose. A scoop is always powder; ml, L and fl oz are always liquid.
  */
-export function formulaIntent(foodText: string, unit: Unit): PrepState | 'ask' | undefined {
+export function formulaIntent(foodText: string, unit: Unit, spoons: 'ask' | 'prepared' = 'ask'): PrepState | 'ask' | undefined {
   if (categoryFromName(foodText) !== 'formula') return undefined;
   const said = prepFromText(foodText);
   if (said) return said;
   if (unit === 'scoop') return 'powder';
   if (unit === 'ml' || unit === 'l' || unit === 'oz') return 'prepared';
+  // The family's own standing answer for spoons and cups. Grams are never covered: a weight of formula is not a volume of liquid.
+  if (spoons === 'prepared' && (unit === 'tbsp' || unit === 'tsp' || unit === 'cup')) return 'prepared';
   return 'ask';
 }
 
@@ -280,14 +282,15 @@ export function bestFoodMatch<F extends MatchableFood>(text: string, foods: F[])
 export function resolveLines<F extends MatchableFood>(
   lines: ParsedLine[],
   foods: F[],
-  overrides: Record<number, string> = {}
+  overrides: Record<number, string> = {},
+  opts: { formulaSpoons?: 'ask' | 'prepared' } = {}
 ): ResolvedLine[] {
   return lines.map((line, i): ResolvedLine => {
     const pinned = overrides[i] ? foods.find((f) => f._id === overrides[i]) : undefined;
     let food: F | undefined = pinned;
     let score = pinned ? 1 : 0;
     if (!pinned) {
-      const intent = formulaIntent(line.foodText, line.unit);
+      const intent = formulaIntent(line.foodText, line.unit, opts.formulaSpoons);
       if (intent === 'ask') return { ...line, matchScore: 0, allergens: [], problem: 'needs_prep' as const };
       // A formula line only ever matches a formula food in the state it names
       const pool = intent ? ownFirst(foods.filter((f) => foodCategory(f) === 'formula' && foodPrep(f) === intent)) : foods;

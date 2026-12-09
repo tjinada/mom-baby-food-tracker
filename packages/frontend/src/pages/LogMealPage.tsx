@@ -26,7 +26,7 @@ import {
   type Who,
 } from '@mbft/shared';
 import { apiClient, getErrorMessage } from '@/api/client';
-import { keys, useEntry, useFoods, useSavedMeals, useWrite } from '@/api/hooks';
+import { keys, useEntry, useFoods, useSavedMeals, useSettings, useWrite } from '@/api/hooks';
 import { defaultEntryTime, formatDate, formatTime, fromLocalInput, localDate, toLocalInput } from '@/lib/dates';
 import { clearDraft, loadDraft, newClientId, saveDraft } from '@/lib/drafts';
 import { allergenLabel, kcal, num, parseAmount, qtyText, unitLabel } from '@/lib/format';
@@ -90,6 +90,7 @@ export function LogMealPage() {
   const qc = useQueryClient();
 
   const { data: foods = [], isLoading: foodsLoading } = useFoods();
+  const formulaSpoons = useSettings().data?.formulaSpoons;
   const { data: saved = [] } = useSavedMeals();
   const { data: editing } = useEntry(editId);
 
@@ -212,7 +213,7 @@ export function LogMealPage() {
     const parsed = parseMealText(text);
     const indexPins: Record<number, string> = {};
     parsed.forEach((p, i) => pins[p.raw] && (indexPins[i] = pins[p.raw]));
-    return resolveLines(parsed, foods, indexPins).map((l, index) => {
+    return resolveLines(parsed, foods, indexPins, { formulaSpoons }).map((l, index) => {
       const m = manual[l.raw];
       // What the food is tagged with, plus anything the typed words give away ("tofu stir fry with soy sauce")
       const inferred = [...new Set([...(l.food ? l.allergens : []), ...guessAllergens(l.foodText)])] as Allergen[];
@@ -229,7 +230,7 @@ export function LogMealPage() {
         separate: who === 'baby' && separate[l.raw] !== undefined,
       };
     });
-  }, [text, foods, pins, manual, overrides, separate, who]);
+  }, [text, foods, pins, manual, overrides, separate, who, formulaSpoons]);
 
   const isBaby = who === 'baby';
   const label = lines[0]?.label;
@@ -730,7 +731,7 @@ function BabyRow({ l, hasBowl, onOpen, onPrep }: { l: LineView; hasBowl: boolean
         <p className="text-[15px]">
           <span className="font-semibold">{qtyText(l.qty, l.unit)} {l.foodText}</span>
         </p>
-        <p className="text-[13px] text-amber-900">Is this formula already mixed with water, or dry powder? They differ about eightfold in calories, so the app does not guess.</p>
+        <p className="text-[13px] text-amber-900">Is this formula already mixed with water, or dry powder? They differ about eightfold in calories, so the app does not guess. If your spoons are always mixed formula, you can set that once in Settings.</p>
         <div className="grid grid-cols-2 gap-2">
           <button type="button" className="btn-secondary" onClick={() => onPrep('prepared')}>Prepared (liquid)</button>
           <button type="button" className="btn-secondary" onClick={() => onPrep('powder')}>Dry powder</button>

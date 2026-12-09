@@ -5,6 +5,7 @@ import { asyncHandler, NotFoundError, validateBody } from '../../middleware/inde
 import { sendCreated, sendNoContent, sendSuccess } from '../../utils/response.js';
 import { allFoodsLean } from '../foods/food.model.js';
 import { SavedMealModel } from './savedMeal.model.js';
+import { getSettings } from '../settings/settings.model.js';
 
 const router: RouterType = Router();
 
@@ -16,7 +17,8 @@ router.post(
     const { text, overrides } = req.body as { text: string; overrides?: Record<string, string> };
     const foods = await allFoodsLean();
     const pins = Object.fromEntries(Object.entries(overrides ?? {}).map(([k, v]) => [Number(k), v]));
-    const lines = resolveLines(parseMealText(text), foods, pins).map((l) => ({
+    const { formulaSpoons } = await getSettings();
+    const lines = resolveLines(parseMealText(text), foods, pins, { formulaSpoons }).map((l) => ({
       ...l,
       allergens: l.food ? l.allergens : guessAllergens(l.foodText),
     }));

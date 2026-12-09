@@ -307,6 +307,12 @@ export interface Settings {
   /** No longer used: nursing calories are never worked out from minutes. Kept so old settings still load. */
   nursingKcalPerMinute: number;
   reactionWindowHours: { min: number; max: number };
+  /**
+   * What a spoon or cup of "formula" means when the line does not say. 'ask' (default): the meal form asks each time.
+   * 'prepared': the family always spoons formula that is already mixed with water, so it is read that way.
+   * Lines that say "powder" or use scoops are powder regardless.
+   */
+  formulaSpoons?: 'ask' | 'prepared';
 }
 
 /** One day of the baby's logged intake. */

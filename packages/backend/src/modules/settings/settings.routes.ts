@@ -13,6 +13,7 @@ const updateSchema = z
     sex: z.enum(['male', 'female']).optional(),
     dailyKcalTarget: z.number().min(0).max(5000),
     showKcalTarget: z.boolean(),
+    formulaSpoons: z.enum(['ask', 'prepared']),
     nursingKcalPerMinute: z.number().min(0).max(50),
     reactionWindowHours: z.object({ min: z.number().min(0).max(72), max: z.number().min(1).max(168) }),
   })

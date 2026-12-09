@@ -22,10 +22,10 @@ The work is in five local commits grouped by phase. The screens were written tog
 
 | Check | Result |
 | --- | --- |
-| `pnpm --filter @mbft/shared test` | 88 of 88 pass (50 engine tests) |
+| `pnpm --filter @mbft/shared test` | 94 of 94 pass (50 engine tests) |
 | `pnpm --filter @mbft/shared build`, `pnpm --filter @mbft/frontend build` | pass |
 | `tsc --noEmit` for frontend and backend | pass |
-| `e2e/flows.mjs` (acceptance checks, mock API) | 156 of 156 pass, no console errors |
+| `e2e/flows.mjs` (acceptance checks, mock API) | 164 of 164 pass, no console errors |
 | `e2e/audit.mjs` (24 screens and sheets; dark at 320/375/390/430, light at 320/390) | 0 contrast failures (WCAG AA), 0 horizontal overflow, 0 touch targets under 44 px after one fix. The script also reports "unlabeled" inputs inside the closed Advanced section of the food form; these are false positives (the labels exist but are hidden with the section). |
 | `packages/backend/test/barcode.test.ts` (scan mapping, no database) | 4 of 4 pass |
 | `packages/backend/test/label.test.ts` (label photo reading and retries, Grok replaced by a stand-in) | 7 of 7 pass |

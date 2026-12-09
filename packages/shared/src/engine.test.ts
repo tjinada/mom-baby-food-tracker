@@ -365,3 +365,36 @@ describe('own formula before the starter formula', () => {
     expect(l.food?.name).toBe('Formula, mixed');
   });
 });
+
+describe('standing answer: spoons of formula are already mixed', () => {
+  const builtin = BUILTIN_FOODS.map((f, i) => ({ ...f, _id: `b${i}` })) as unknown as Food[];
+  const mixed = { _id: 'm1', name: 'Modilac Rice Infant Formula, mixed', aliases: [], source: 'label', kcalPer100g: 68, density: 1, gramsPer: {}, allergens: ['soy', 'corn'], category: 'formula', prep: 'prepared' } as unknown as Food;
+  const powder = { _id: 'm2', name: 'Modilac Rice Infant Formula', aliases: [], source: 'label', kcalPer100g: 504, gramsPer: {}, allergens: ['soy', 'corn'], category: 'formula', prep: 'powder' } as unknown as Food;
+  const foods = [...builtin, mixed, powder];
+  const on = { formulaSpoons: 'prepared' as const };
+
+  it('"4 tbsp formula" is the mixed formula, 40 kcal, without asking', () => {
+    const [l] = resolveLines(parseMealText('4 tbsp formula'), foods, {}, on);
+    expect(l.problem).toBeUndefined();
+    expect(l.food?._id).toBe('m1');
+    expect(l.kcal).toBeCloseTo(4 * 14.787 * 0.68, 3);
+  });
+  it('teaspoons and cups too', () => {
+    expect(formulaIntent('formula', 'tsp', 'prepared')).toBe('prepared');
+    expect(formulaIntent('formula', 'cup', 'prepared')).toBe('prepared');
+  });
+  it('powder is still powder when the line says so or uses scoops', () => {
+    expect(resolveLines(parseMealText('1 tbsp formula powder'), foods, {}, on)[0].food?._id).toBe('m2');
+    expect(formulaIntent('formula', 'scoop', 'prepared')).toBe('powder');
+  });
+  it('grams of formula still ask: a weight is not a spoon of liquid', () => {
+    expect(resolveLines(parseMealText('10 g formula'), foods, {}, on)[0].problem).toBe('needs_prep');
+  });
+  it('off by default: spoons ask', () => {
+    expect(resolveLines(parseMealText('4 tbsp formula'), foods)[0].problem).toBe('needs_prep');
+    expect(resolveLines(parseMealText('4 tbsp formula'), foods, {}, { formulaSpoons: 'ask' })[0].problem).toBe('needs_prep');
+  });
+  it('other foods are untouched', () => {
+    expect(resolveLines(parseMealText('1 tbsp banana puree'), foods, {}, on)[0].food?.name).toBe('Banana puree');
+  });
+});
