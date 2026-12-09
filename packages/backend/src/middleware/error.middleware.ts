@@ -34,6 +34,12 @@ export const errorHandler = (
     });
   }
 
+  // A lookup service (Open Food Facts, USDA, xAI) timed out or could not be reached.
+  // 503 rather than 502/504, which Cloudflare replaces with its own page.
+  if (err.name === 'TimeoutError' || err.name === 'AbortError' || err.message === 'fetch failed') {
+    return res.status(503).json({ status: 'error', message: 'The lookup service did not answer. Try again in a moment.' });
+  }
+
   // Handle bad ObjectIds
   if (err.name === 'CastError') {
     return res.status(400).json({ status: 'error', message: 'Invalid id' });
@@ -52,7 +58,7 @@ export const errorHandler = (
   if (err.name === 'MongoServerError' && (err as { code?: number }).code === 11000) {
     return res.status(409).json({
       status: 'error',
-      message: 'Duplicate key error - resource already exists',
+      message: 'Something with that name already exists.',
     });
   }
 

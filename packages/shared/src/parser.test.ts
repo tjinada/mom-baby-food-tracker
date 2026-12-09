@@ -69,7 +69,15 @@ describe('guessAllergens', () => {
     ['Cheese toast', ['dairy', 'wheat', 'gluten']],
     ['Breast milk', []],
     ['Peanut butter', ['peanut']],
-    ['Soy sauce noodles', ['soy', 'wheat']],
+    ['Soy sauce noodles', ['soy', 'wheat', 'gluten']],
+    ['tofu stir fry with soy sauce', ['soy', 'wheat', 'gluten']],
+    ['oat milk latte', []],
+    ['latte', ['dairy']],
+    ['cheese pizza', ['dairy', 'wheat', 'gluten']],
+    ['pad thai with shrimp', ['peanut', 'shellfish']],
+    ['rice cakes', []],
+    ['breast milk', []],
+    ['almond butter', ['tree_nut']],
   ])('%s', (name, expected) => {
     expect(guessAllergens(name).sort()).toEqual([...expected].sort());
   });

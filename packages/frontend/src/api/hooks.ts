@@ -19,7 +19,10 @@ export const useFoods = () => useQuery({ queryKey: keys.foods, queryFn: () => ap
 export const useSavedMeals = () => useQuery({ queryKey: keys.saved, queryFn: () => apiGet<SavedMeal[]>('/meals/saved') });
 export const useGrowth = () => useQuery({ queryKey: keys.growth, queryFn: () => apiGet<Growth[]>('/growth') });
 export const useEntry = (id?: string) =>
-  useQuery({ queryKey: keys.entry(id ?? ''), queryFn: () => apiGet<Entry>(`/entries/${id}`), enabled: !!id });
+  useQuery({ queryKey: keys.entry(id ?? ''), queryFn: () => apiGet<Entry>(`/entries/${id}`), enabled: !!id, gcTime: 0 });
+
+export const useReaction = (id?: string) =>
+  useQuery({ queryKey: ['reaction', id ?? ''], queryFn: () => apiGet<Reaction>(`/reactions/${id}`), enabled: !!id, gcTime: 0 });
 
 export function useDay(date: string) {
   return useQuery({

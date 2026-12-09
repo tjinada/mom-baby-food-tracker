@@ -38,6 +38,15 @@ router.get(
   })
 );
 
+router.get(
+  '/:id',
+  asyncHandler(async (req, res) => {
+    const r = await ReactionModel.findById(req.params.id).lean();
+    if (!r) throw NotFoundError('Reaction not found');
+    sendSuccess(res, r);
+  })
+);
+
 router.post(
   '/',
   validateBody(reactionSchema),
@@ -50,7 +59,10 @@ router.put(
   '/:id',
   validateBody(reactionSchema),
   asyncHandler(async (req, res) => {
-    const r = await ReactionModel.findByIdAndUpdate(req.params.id, req.body, { new: true, overwrite: true }).lean();
+    const { notes, ...rest } = req.body;
+    // Clearing the notes box must remove the old notes
+    const update = notes ? { $set: { ...rest, notes } } : { $set: rest, $unset: { notes: 1 } };
+    const r = await ReactionModel.findByIdAndUpdate(req.params.id, update, { new: true }).lean();
     if (!r) throw NotFoundError('Reaction not found');
     sendSuccess(res, r);
   })

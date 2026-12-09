@@ -27,7 +27,8 @@ export async function computeEntry(body: EntryBody) {
     return {
       raw: it.raw ?? '',
       foodId: food?._id,
-      foodName: food?.name ?? it.foodName,
+      // Mom's lines keep her own words ("tofu stir fry with soy sauce"), which say more than the matched food
+      foodName: body.who === 'mom' ? it.foodName || food?.name || '' : (food?.name ?? it.foodName),
       qty: it.qty,
       unit: it.unit,
       grams: calc.grams,

@@ -7,7 +7,9 @@ export function qtyText(qty: number, unit: Unit): string {
   const whole = Math.floor(qty);
   const rest = Math.round((qty - whole) * 1000) / 1000;
   const q = fr[String(rest)] ? `${whole || ''}${fr[String(rest)]}` : String(Math.round(qty * 100) / 100);
-  return unit === 'serving' ? q : `${q} ${UNIT_LABELS[unit]}`;
+  if (unit === 'serving') return q;
+  const plural: Partial<Record<Unit, string>> = { cup: 'cups', scoop: 'scoops', pouch: 'pouches', jar: 'jars', piece: 'pieces', slice: 'slices' };
+  return `${q} ${qty > 1 && plural[unit] ? plural[unit] : UNIT_LABELS[unit]}`;
 }
 
 export const allergenLabel = (a: Allergen) => ALLERGEN_LABELS[a];

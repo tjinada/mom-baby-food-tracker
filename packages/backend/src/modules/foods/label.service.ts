@@ -75,7 +75,7 @@ export async function readLabel(images: string[]): Promise<BarcodeProduct & { in
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
     console.warn('xAI label read failed', res.status, detail.slice(0, 500));
-    throw new AppError(res.status === 401 || res.status === 403 ? (config.xaiApiKey ? 'The xAI API key was refused. Check XAI_API_KEY.' : 'SuperGrok refused the request. Sign in again in Settings.') : 'Could not read the label right now. Try again, or enter it by hand.', 502);
+    throw new AppError(res.status === 401 || res.status === 403 ? (config.xaiApiKey ? 'The xAI API key was refused. Check XAI_API_KEY.' : 'SuperGrok refused the request. Sign in again in Settings.') : 'Could not read the label right now. Try again, or enter it by hand.', 503);
   }
   const data = (await res.json()) as {
     output_text?: string;
@@ -88,7 +88,7 @@ export async function readLabel(images: string[]): Promise<BarcodeProduct & { in
   try {
     read = JSON.parse(text ?? '');
   } catch {
-    throw new AppError('Could not read the label. Try a sharper photo, or enter it by hand.', 502);
+    throw new AppError('Could not read the label. Try a sharper photo, or enter it by hand.', 503);
   }
 
   const servingGrams = read.servingGrams && read.servingGrams > 0 ? read.servingGrams : undefined;

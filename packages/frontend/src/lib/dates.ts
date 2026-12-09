@@ -45,3 +45,17 @@ export function hoursAgo(d: string | Date, from: Date = new Date()): string {
   if (h < 1) return `${Math.max(1, Math.round(h * 60))} min ago`;
   return `${Math.round(h)} h ago`;
 }
+
+/** "Dec 6, 2026" from a YYYY-MM-DD (or ISO) date, without time zone shifts. */
+export function formatDate(date: string, opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }): string {
+  return dayRange(date.slice(0, 10)).from.toLocaleDateString([], opts);
+}
+
+/** Default time for a new entry: now, or the same clock time on another day when logging for a past date. */
+export function defaultEntryTime(date?: string | null): string {
+  const now = new Date();
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date === localDate()) return toLocalInput(now);
+  const { from } = dayRange(date);
+  from.setHours(now.getHours(), now.getMinutes());
+  return toLocalInput(from);
+}

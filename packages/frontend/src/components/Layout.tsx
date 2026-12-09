@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Apple, CloudOff, Home, PlusCircle, Settings as SettingsIcon } from 'lucide-react';
 import { flushQueue, onQueueChange, pendingCount } from '@/lib/offlineQueue';
 import { PWAUpdatePrompt } from './PWAUpdatePrompt';
+import { DialogHost, Toaster } from './feedback';
 
 const NAV = [
   { to: '/', icon: Home, label: 'Today', end: true },
@@ -36,6 +37,8 @@ export function Layout() {
   return (
     <div className="mx-auto flex min-h-[100dvh] max-w-lg flex-col">
       <PWAUpdatePrompt />
+      <Toaster />
+      <DialogHost />
       {(!online || pending > 0) && (
         <div className="flex items-center gap-2 bg-amber-100 px-4 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] text-sm text-amber-900">
           <CloudOff className="h-4 w-4" />

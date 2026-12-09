@@ -10,16 +10,18 @@ import {
   type Allergen,
   type Food,
   type ResolvedLine,
+  type Unit,
   type Who,
 } from '@mbft/shared';
 import { apiClient } from '@/api/client';
 import { keys, useEntry, useFoods, useSavedMeals, useWrite } from '@/api/hooks';
-import { fromLocalInput, toLocalInput } from '@/lib/dates';
+import { defaultEntryTime, fromLocalInput, toLocalInput } from '@/lib/dates';
 import { kcal, qtyText } from '@/lib/format';
 import { getErrorMessage } from '@/api/client';
 import { FoodForm, type FoodFormProps } from '@/components/FoodForm';
 import { BarcodeScanner, productToInitial } from '@/components/BarcodeScanner';
-import { AllergenChips, ErrorText, PageHeader, Segmented, Sheet, Spinner } from '@/components/ui';
+import { AllergenChips, ErrorText, PageHeader, Segmented, Sheet, Spinner, StickyActions } from '@/components/ui';
+import { promptDialog, toast } from '@/components/feedback';
 
 const FRACTIONS = [
   { value: 0.25, label: '¼' },
@@ -50,7 +52,7 @@ export function LogMealPage() {
   const [manual, setManual] = useState<Record<string, number>>({}); // raw line -> kcal
   const [fraction, setFraction] = useState(1);
   const [customPct, setCustomPct] = useState('');
-  const [time, setTime] = useState(toLocalInput());
+  const [time, setTime] = useState(() => defaultEntryTime(params.get('date')));
   const [notes, setNotes] = useState('');
   const [error, setError] = useState<string>();
   const [lineSheet, setLineSheet] = useState<LineView>();
@@ -63,6 +65,7 @@ export function LogMealPage() {
     setPins(Object.fromEntries(editing.items.filter((i) => i.foodId && i.raw).map((i) => [i.raw, i.foodId!])));
     setManual(Object.fromEntries(editing.items.filter((i) => i.manualKcal && i.raw).map((i) => [i.raw, i.kcal])));
     setFraction(editing.fractionEaten);
+    setCustomPct(FRACTIONS.some((f) => f.value === editing.fractionEaten) ? '' : String(Math.round(editing.fractionEaten * 100)));
     setTime(toLocalInput(editing.time));
     setNotes(editing.notes ?? '');
   }, [editing]);
@@ -78,7 +81,8 @@ export function LogMealPage() {
         ...l,
         manualKcal: m,
         finalKcal,
-        finalAllergens: l.food ? l.allergens : guessAllergens(l.foodText),
+        // What the food is tagged with, plus anything the typed words give away ("tofu stir fry with soy sauce")
+        finalAllergens: [...new Set([...(l.food ? l.allergens : []), ...guessAllergens(l.foodText)])] as Allergen[],
       };
     });
   }, [text, foods, pins, manual]);
@@ -105,7 +109,8 @@ export function LogMealPage() {
       items: lines.map((l) => ({
         raw: l.raw,
         foodId: l.food?._id,
-        foodName: l.food?.name ?? l.foodText,
+        // For mom, keep her own words: "tofu stir fry with soy sauce" says more than the matched "Tofu"
+        foodName: who === 'mom' ? l.foodText : (l.food?.name ?? l.foodText),
         qty: l.qty,
         unit: l.unit,
         ...(l.manualKcal !== undefined ? { kcal: l.manualKcal, manualKcal: true } : {}),
@@ -113,7 +118,11 @@ export function LogMealPage() {
       })),
     };
     try {
-      await save.mutateAsync(body);
+      const res = (await save.mutateAsync(body)) as { queued?: boolean };
+      toast(
+        res?.queued ? 'Saved on this phone. Will sync when online.' : editId ? 'Meal updated' : who === 'baby' ? `Logged ${Math.round(eaten)} kcal` : "Mom's meal logged",
+        res?.queued ? 'queued' : 'ok'
+      );
       navigate('/');
     } catch (e) {
       setError(getErrorMessage(e));
@@ -121,10 +130,16 @@ export function LogMealPage() {
   };
 
   const saveAsMeal = async () => {
-    const name = prompt('Name this meal', label ?? (who === 'baby' ? 'Morning cereal bowl' : ''));
+    const name = await promptDialog({
+      title: 'Save as a meal',
+      label: 'Name, so you can log it again with one tap',
+      initial: label ?? '',
+      placeholder: who === 'baby' ? 'Morning cereal bowl' : 'Usual breakfast',
+    });
     if (!name?.trim()) return;
     try {
       await saveMeal.mutateAsync({ name: name.trim(), who, text: lines.map((l) => l.raw).join('\n') });
+      toast(`Saved “${name.trim()}”`);
     } catch (e) {
       setError(getErrorMessage(e));
     }
@@ -190,28 +205,34 @@ export function LogMealPage() {
         />
       </label>
 
+      {who === 'mom' && (
+        <p className="-mt-2 text-xs text-slate-600">No amounts needed for mom. The app tags likely allergens from the words; tap a line to correct it.</p>
+      )}
+
       {foodsLoading && <Spinner />}
 
       {lines.length > 0 && (
         <section className="card divide-y divide-slate-100" aria-label="Matched foods">
           {lines.map((l, i) => (
             <button key={`${l.raw}-${i}`} type="button" onClick={() => setLineSheet(l)} className="grid w-full grid-cols-[72px_1fr_auto] items-center gap-2 px-4 py-2.5 text-left hover:bg-slate-50">
-              <span className="text-sm text-slate-600">{qtyText(l.qty, l.unit)}</span>
+              <span className="text-sm text-slate-600">{who === 'mom' && l.unitAssumed && l.qty === 1 ? '' : qtyText(l.qty, l.unit)}</span>
               <span className="min-w-0">
-                {l.food ? (
+                {who === 'mom' ? (
+                  <span className="text-sm">{l.foodText}</span>
+                ) : l.food ? (
                   <span className="text-sm">{l.food.name}</span>
                 ) : (
                   <span className="flex items-center gap-1 text-sm text-amber-800">
                     <AlertCircle className="h-4 w-4 shrink-0" /> “{l.foodText}” not found
                   </span>
                 )}
-                {l.problem === 'unit_unknown' && l.manualKcal === undefined && (
-                  <span className="block text-xs text-amber-800">Set the weight of 1 {l.unit} for this food</span>
+                {who === 'baby' && l.problem === 'unit_unknown' && l.manualKcal === undefined && (
+                  <span className="block text-xs text-amber-800">Tap to set how much 1 {l.unit} weighs</span>
                 )}
-                <AllergenChips allergens={l.finalAllergens} className="mt-0.5" />
+                <AllergenChips allergens={l.finalAllergens} className="ml-1.5 mt-0.5 align-middle" />
               </span>
               <span className={`text-right text-sm font-semibold ${l.finalKcal === undefined ? 'text-amber-800' : ''}`}>
-                {who === 'mom' && l.finalKcal === undefined ? '' : `${kcal(l.finalKcal)}`}
+                {who === 'mom' ? '' : `${kcal(l.finalKcal)}`}
               </span>
             </button>
           ))}
@@ -234,7 +255,7 @@ export function LogMealPage() {
               </button>
             ))}
             <input
-              className={`h-11 rounded-xl text-center text-sm ring-1 ${customPct ? 'bg-primary-50 ring-primary-500' : 'ring-slate-300'}`}
+              className={`h-11 min-w-0 rounded-xl bg-surface text-center text-base text-slate-900 ring-1 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-500 ${customPct ? 'bg-primary-50 ring-primary-500' : 'ring-slate-300'}`}
               inputMode="numeric"
               placeholder="%"
               aria-label="Percent eaten"
@@ -268,14 +289,14 @@ export function LogMealPage() {
 
       <ErrorText>{error}</ErrorText>
 
-      <div className="flex gap-2">
-        <button type="button" className="btn-secondary flex-1" disabled={!lines.length || saveMeal.isPending} onClick={saveAsMeal}>
+      <StickyActions>
+        <button type="button" className="btn-secondary flex-1 px-2" disabled={!lines.length || saveMeal.isPending} onClick={saveAsMeal}>
           {saveMeal.isSuccess ? <><Check className="h-4 w-4" /> Saved</> : 'Save as meal'}
         </button>
-        <button type="button" className="btn-primary flex-[1.4]" disabled={!lines.length || save.isPending} onClick={submit}>
-          {who === 'baby' ? `Log ${Math.round(eaten)} kcal` : 'Log meal'}
+        <button type="button" className="btn-primary flex-[1.4] px-2" disabled={!lines.length || save.isPending} onClick={submit}>
+          {save.isPending ? 'Saving…' : editId ? 'Save changes' : who === 'baby' ? `Log ${Math.round(eaten)} kcal${missing ? ' +?' : ''}` : 'Log meal'}
         </button>
-      </div>
+      </StickyActions>
 
       <LineSheet line={lineSheet} foods={foods} onClose={() => setLineSheet(undefined)} onPin={pinFood} onManual={(l, k) => {
         setManual((m) => ({ ...m, [l.raw]: k }));
@@ -354,6 +375,7 @@ function LineSheet({
         </div>
       ) : (
         <div className="flex flex-col gap-4">
+          {line.food && line.problem === 'unit_unknown' && <UnitWeight food={line.food} unit={line.unit} onSaved={onClose} />}
           <label className="relative block">
             <span className="sr-only">Search foods</span>
             <Search className="absolute left-3 top-3.5 h-5 w-5 text-slate-400" />
@@ -379,7 +401,7 @@ function LineSheet({
           </label>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" className="btn-secondary text-sm" onClick={() => setScanning(true)}>
-              <ScanBarcode className="h-4 w-4" /> Scan the package
+              <ScanBarcode className="h-4 w-4" /> Scan package
             </button>
             <button type="button" className="btn-secondary text-sm" onClick={() => setCreating(blankInitial() ?? {})}>
               Add as new food
@@ -400,3 +422,39 @@ function LineSheet({
   );
 }
 
+
+/** "1 scoop of yogurt weighs __ g": fills the missing portion weight so calories can be worked out. */
+function UnitWeight({ food, unit, onSaved }: { food: Pick<Food, '_id' | 'name' | 'gramsPer'>; unit: Unit; onSaved: () => void }) {
+  const qc = useQueryClient();
+  const [grams, setGrams] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const save = async () => {
+    setBusy(true);
+    try {
+      await apiClient.put(`/foods/${food._id}`, { gramsPer: { ...food.gramsPer, [unit]: parseFloat(grams) } });
+      await qc.invalidateQueries({ queryKey: keys.foods });
+      toast(`Saved: 1 ${unit} of ${food.name.toLowerCase()} = ${parseFloat(grams)} g`);
+      onSaved();
+    } catch (e) {
+      setError(getErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2 rounded-2xl bg-amber-50 p-3">
+      <label className="text-[13px] font-medium text-amber-900" htmlFor="unit-weight">
+        How much does 1 {unit} of {food.name.toLowerCase()} weigh?
+      </label>
+      <div className="flex items-center gap-2">
+        <input id="unit-weight" className="input flex-1" inputMode="decimal" placeholder="grams" value={grams} onChange={(e) => setGrams(e.target.value)} />
+        <button type="button" className="btn-primary" disabled={busy || !(parseFloat(grams) > 0)} onClick={save}>
+          Save
+        </button>
+      </div>
+      <p className="text-xs text-amber-900">Saved with the food, so you only do this once.</p>
+      <ErrorText>{error}</ErrorText>
+    </div>
+  );
+}

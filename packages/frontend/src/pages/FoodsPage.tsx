@@ -7,6 +7,7 @@ import { keys, useFoods, useSavedMeals } from '@/api/hooks';
 import { FoodForm, type FoodFormProps } from '@/components/FoodForm';
 import { BarcodeScanner, productToInitial } from '@/components/BarcodeScanner';
 import { AllergenChips, ErrorText, PageHeader, Sheet, Spinner } from '@/components/ui';
+import { confirmDialog, toast } from '@/components/feedback';
 
 interface UsdaHit {
   fdcId: number;
@@ -44,14 +45,15 @@ export function FoodsPage() {
   }, [foods, q]);
 
   const removeFood = async (f: Food) => {
-    if (!confirm(`Delete ${f.name}? Past entries keep their calories.`)) return;
+    if (!(await confirmDialog({ title: `Delete ${f.name}?`, body: 'Past entries keep their calories.', confirmLabel: 'Delete', danger: true }))) return;
     await apiClient.delete(`/foods/${f._id}`);
     setEdit(undefined);
     qc.invalidateQueries({ queryKey: keys.foods });
+    toast('Food deleted');
   };
 
   const removeSaved = async (id: string, name: string) => {
-    if (!confirm(`Delete saved meal “${name}”?`)) return;
+    if (!(await confirmDialog({ title: `Delete saved meal “${name}”?`, confirmLabel: 'Delete', danger: true }))) return;
     await apiClient.delete(`/meals/saved/${id}`);
     qc.invalidateQueries({ queryKey: keys.saved });
   };
@@ -125,7 +127,7 @@ export function FoodsPage() {
       <Sheet open={!!edit} onClose={() => setEdit(undefined)} title={edit === 'new' ? 'New food' : 'Edit food'}>
         {edit && (
           <>
-            <FoodForm key={edit === 'new' ? `new-${newInitial?.barcode ?? ''}` : edit._id} food={edit === 'new' ? undefined : edit} initial={edit === 'new' ? newInitial : undefined} onSaved={() => setEdit(undefined)} onCancel={() => setEdit(undefined)} />
+            <FoodForm key={edit === 'new' ? `new-${newInitial?.barcode ?? ''}` : edit._id} food={edit === 'new' ? undefined : edit} initial={edit === 'new' ? newInitial : undefined} onSaved={(f) => { setEdit(undefined); toast(`Saved ${f.name}`); }} onCancel={() => setEdit(undefined)} />
             {edit !== 'new' && (
               <button type="button" className="btn-danger mt-3 w-full" onClick={() => removeFood(edit)}>
                 <Trash2 className="h-4 w-4" /> Delete food

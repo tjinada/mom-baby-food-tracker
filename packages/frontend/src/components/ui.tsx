@@ -43,13 +43,19 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // Stop the page behind from scrolling while the sheet is open
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prev;
+    };
   }, [open, onClose]);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title}>
       <button type="button" aria-label="Close" className="absolute inset-0 bg-black/50" onClick={onClose} />
-      <div className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:rounded-3xl">
+      <div className="relative max-h-[90dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:rounded-3xl">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-lg font-bold">{title}</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-slate-100">
@@ -91,4 +97,13 @@ export function ErrorText({ children }: { children?: ReactNode }) {
 
 export function Spinner() {
   return <div className="mx-auto my-10 h-8 w-8 animate-spin rounded-full border-4 border-primary-200 border-t-primary-600" aria-label="Loading" />;
+}
+
+/** Keeps the main action in reach: sticks just above the bottom menu while the form scrolls. */
+export function StickyActions({ children }: { children: ReactNode }) {
+  return (
+    <div className="sticky bottom-[calc(3.5rem+1px+max(0.25rem,calc(env(safe-area-inset-bottom)-1rem)))] z-30 -mx-5 flex gap-2 border-t border-slate-200 bg-slate-50/95 px-5 py-3 backdrop-blur">
+      {children}
+    </div>
+  );
 }

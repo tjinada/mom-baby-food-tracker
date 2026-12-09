@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertTriangle, ChevronLeft, ChevronRight, Pencil, Soup, Trash2, Utensils } from 'lucide-react';
 import { REACTION_LABELS, type Entry, type Reaction } from '@mbft/shared';
@@ -8,6 +8,7 @@ import { kcal, qtyText } from '@/lib/format';
 import { KcalRing } from '@/components/KcalRing';
 import { GrowthCard } from '@/components/GrowthCard';
 import { AllergenChips, Spinner } from '@/components/ui';
+import { confirmDialog, toast } from '@/components/feedback';
 
 type Row = { t: number; kind: 'entry'; e: Entry } | { t: number; kind: 'reaction'; r: Reaction };
 
@@ -17,6 +18,20 @@ export function TodayPage() {
   const { data: settings } = useSettings();
   const { data: week } = useLastDays(7);
   const isToday = date === localDate();
+
+  // An installed app can stay open for days: when it comes back to the front, follow the calendar.
+  useEffect(() => {
+    let lastSeen = localDate();
+    const onShow = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = localDate();
+      if (now !== lastSeen) setDate((d) => (d === lastSeen ? now : d));
+      lastSeen = now;
+    };
+    document.addEventListener('visibilitychange', onShow);
+    return () => document.removeEventListener('visibilitychange', onShow);
+  }, []);
+  const dateParam = isToday ? '' : `&date=${date}`;
 
   const rows = useMemo<Row[]>(() => {
     if (!day) return [];
@@ -43,7 +58,13 @@ export function TodayPage() {
         </button>
         <div className="text-center">
           <h1 className="text-2xl font-bold">{formatDayTitle(date)}</h1>
-          {settings?.babyName && <p className="text-[13px] text-slate-600">{settings.babyName}</p>}
+          {isToday ? (
+            settings?.babyName && <p className="text-[13px] text-slate-600">{settings.babyName}</p>
+          ) : (
+            <button type="button" className="text-[13px] font-medium text-primary-700 underline-offset-2 hover:underline" onClick={() => setDate(localDate())}>
+              Back to today
+            </button>
+          )}
         </div>
         <button
           type="button"
@@ -60,9 +81,9 @@ export function TodayPage() {
         <KcalRing value={eaten} target={target} />
         <div className="flex flex-1 flex-col gap-1.5 text-[13px]">
           <div className="text-[15px] font-semibold">
-            {eaten >= target ? 'Target reached' : `${Math.round(target - eaten)} kcal to go`}
+            {eaten >= target ? 'Target reached' : isToday ? `${Math.round(target - eaten)} kcal to go` : `${Math.round(target - eaten)} kcal short`}
           </div>
-          <div className="flex justify-between"><span className="text-slate-600">Eaten today</span><span>{Math.round(eaten)} kcal</span></div>
+          <div className="flex justify-between"><span className="text-slate-600">{isToday ? 'Eaten today' : 'Eaten'}</span><span>{Math.round(eaten)} kcal</span></div>
           {weekAvg !== undefined && (
             <div className="flex justify-between"><span className="text-slate-600">7-day avg</span><span>{weekAvg} kcal</span></div>
           )}
@@ -72,9 +93,9 @@ export function TodayPage() {
       <GrowthCard />
 
       <section className="grid grid-cols-3 gap-2">
-        <QuickLink to="/log/meal?who=baby" icon={<Soup className="h-[22px] w-[22px]" />} label="Baby meal" primary />
-        <QuickLink to="/log/meal?who=mom" icon={<Utensils className="h-[22px] w-[22px] text-mom-600" />} label="Mom meal" />
-        <QuickLink to="/log/reaction" icon={<AlertTriangle className="h-[22px] w-[22px] text-red-700" />} label="Reaction" />
+        <QuickLink to={`/log/meal?who=baby${dateParam}`} icon={<Soup className="h-[22px] w-[22px]" />} label="Baby meal" primary />
+        <QuickLink to={`/log/meal?who=mom${dateParam}`} icon={<Utensils className="h-[22px] w-[22px] text-mom-600" />} label="Mom meal" />
+        <QuickLink to={`/log/reaction${dateParam.replace("&", "?")}`} icon={<AlertTriangle className="h-[22px] w-[22px] text-red-700" />} label="Reaction" />
       </section>
 
       <div className="flex items-baseline justify-between">
@@ -87,7 +108,9 @@ export function TodayPage() {
       {isLoading ? (
         <Spinner />
       ) : rows.length === 0 ? (
-        <p className="card p-6 text-center text-sm text-slate-600">Nothing logged {isToday ? 'yet today' : 'on this day'}.</p>
+        <p className="card p-6 text-center text-sm text-slate-600">
+          Nothing logged {isToday ? 'yet today' : 'on this day'}. Use the buttons above to add a meal or a reaction.
+        </p>
       ) : (
         <ul className="card divide-y divide-slate-100">
           {rows.map((row) => (row.kind === 'entry' ? <EntryRow key={row.e._id} e={row.e} /> : <ReactionRow key={row.r._id} r={row.r} />))}
@@ -160,7 +183,10 @@ function EntryRow({ e }: { e: Entry }) {
               type="button"
               aria-label="Delete"
               className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-700"
-              onClick={() => confirm('Delete this entry?') && del.mutate(undefined)}
+              onClick={async () => {
+                if (!(await confirmDialog({ title: 'Delete this entry?', body: title, confirmLabel: 'Delete', danger: true }))) return;
+                del.mutate(undefined, { onSuccess: () => toast('Entry deleted') });
+              }}
             >
               <Trash2 className="h-4 w-4" />
             </button>
@@ -172,23 +198,31 @@ function EntryRow({ e }: { e: Entry }) {
 }
 
 function ReactionRow({ r }: { r: Reaction }) {
+  const navigate = useNavigate();
   const del = useWrite('delete', () => `/reactions/${r._id}`);
+  const labels = r.types.map((t) => REACTION_LABELS[t]).filter(Boolean).join(', ') || 'Reaction';
   return (
     <li className="flex gap-3 bg-red-50/40 px-4 py-3">
       <div className="w-1 shrink-0 rounded bg-red-700" />
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
-          <div className="text-sm font-medium text-red-900">Reaction: {r.types.map((t) => REACTION_LABELS[t]).join(', ')}</div>
-          <span className="chip shrink-0 bg-red-100 text-red-800">Severity {r.severity}</span>
+          <div className="text-sm font-medium text-red-900">{labels}</div>
+          <span className="chip shrink-0 bg-red-100 text-red-800">Severity {r.severity}/5</span>
         </div>
         <div className="mt-0.5 text-xs text-slate-600">{formatTime(r.time)}</div>
         {r.notes && <div className="mt-0.5 text-xs text-slate-600">{r.notes}</div>}
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-1">
+          <button type="button" aria-label="Edit reaction" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100" onClick={() => navigate(`/log/reaction?id=${r._id}`)}>
+            <Pencil className="h-4 w-4" />
+          </button>
           <button
             type="button"
             aria-label="Delete reaction"
             className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-700"
-            onClick={() => confirm('Delete this reaction?') && del.mutate(undefined)}
+            onClick={async () => {
+              if (!(await confirmDialog({ title: 'Delete this reaction?', body: labels, confirmLabel: 'Delete', danger: true }))) return;
+              del.mutate(undefined, { onSuccess: () => toast('Reaction deleted') });
+            }}
           >
             <Trash2 className="h-4 w-4" />
           </button>

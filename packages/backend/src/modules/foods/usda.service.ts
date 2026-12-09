@@ -37,13 +37,15 @@ function energyKcal(nutrients: UsdaNutrient[] = []): number | undefined {
   return undefined;
 }
 
+// Note: upstream failures use 503, not 502/504. Cloudflare replaces a 502 from the origin with its own
+// error page, which hides the message from the app.
 async function usdaFetch<T>(path: string, params: Record<string, string>): Promise<T> {
   const url = new URL(BASE + path);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   url.searchParams.set('api_key', config.usdaApiKey);
   const res = await fetch(url, { signal: AbortSignal.timeout(12000) });
   if (res.status === 429) throw new AppError('USDA lookup limit reached. Try again in an hour or add a USDA_API_KEY.', 429);
-  if (!res.ok) throw new AppError(`USDA lookup failed (${res.status})`, 502);
+  if (!res.ok) throw new AppError(`USDA lookup failed (${res.status})`, 503);
   return (await res.json()) as T;
 }
 
@@ -52,7 +54,9 @@ export async function searchUsda(query: string): Promise<UsdaSearchHit[]> {
     '/foods/search',
     { query, pageSize: '15', dataType: 'Foundation,SR Legacy,Survey (FNDDS),Branded' }
   );
-  return (data.foods ?? []).map((f) => ({
+  // Generic foods (lab-measured) before branded products, which are often mislabelled
+  const rank = (t: string) => (t === 'Branded' ? 1 : 0);
+  return [...(data.foods ?? [])].sort((a, b) => rank(a.dataType) - rank(b.dataType)).map((f) => ({
     fdcId: f.fdcId,
     description: f.description,
     dataType: f.dataType,

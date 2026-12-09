@@ -42,7 +42,7 @@ async function postForm(url: string, form: Record<string, string>) {
 }
 
 async function save(body: Record<string, any>, previous?: TokenDoc | null) {
-  if (!body.access_token) throw new AppError('SuperGrok sign-in returned no token', 502);
+  if (!body.access_token) throw new AppError('SuperGrok sign-in returned no token', 503);
   const doc: TokenDoc = {
     key: 'supergrok',
     accessToken: body.access_token,
@@ -67,7 +67,7 @@ async function refresh(previous: TokenDoc): Promise<string> {
     await signOut();
     throw new AppError('SuperGrok session expired or was revoked. Sign in again in Settings.', 401);
   }
-  throw new AppError(`SuperGrok token refresh failed (${r.status})`, 502);
+  throw new AppError(`SuperGrok token refresh failed (${r.status})`, 503);
 }
 
 /** A current SuperGrok access token, refreshed shortly before it expires. */
@@ -98,7 +98,7 @@ export async function startLogin() {
   if (pollTimer) clearTimeout(pollTimer);
   lastError = null;
   const r = await postForm(DEVICE_CODE_URL, { client_id: CLIENT_ID, scope: SCOPE });
-  if (!r.ok || !r.body.device_code) throw new AppError(`Could not start SuperGrok sign-in (${r.status})`, 502);
+  if (!r.ok || !r.body.device_code) throw new AppError(`Could not start SuperGrok sign-in (${r.status})`, 503);
   const { device_code, user_code, verification_uri, verification_uri_complete } = r.body;
   let interval = Number(r.body.interval) || 5;
   pending = { userCode: user_code, url: verification_uri_complete || verification_uri, expiresAt: Date.now() + (Number(r.body.expires_in) || 1800) * 1000 };

@@ -20,13 +20,22 @@ FoodSchema.index({ name: 1 });
 
 export const FoodModel = mongoose.model('Food', FoodSchema);
 
-/** Insert starter foods that are missing (by name). Never overwrites user edits. */
+// Remembers which starter foods were already offered, so a food you renamed or deleted is not re-added on restart.
+const SeedModel = mongoose.model<{ key: string; names: string[] }>(
+  'FoodSeed',
+  new Schema({ key: { type: String, unique: true }, names: [String] }, { versionKey: false })
+);
+
+/** Insert starter foods not offered before. Never overwrites edits, and never brings back a renamed or deleted food. */
 export async function seedBuiltinFoods(): Promise<number> {
+  const seen = new Set((await SeedModel.findOne({ key: 'builtin' }).lean())?.names ?? []);
   let added = 0;
   for (const f of BUILTIN_FOODS) {
+    if (seen.has(f.name)) continue;
     const res = await FoodModel.updateOne({ name: f.name }, { $setOnInsert: f }, { upsert: true });
     if (res.upsertedCount) added++;
   }
+  await SeedModel.updateOne({ key: 'builtin' }, { $set: { names: BUILTIN_FOODS.map((f) => f.name) } }, { upsert: true });
   return added;
 }
 

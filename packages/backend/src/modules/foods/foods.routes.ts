@@ -1,7 +1,7 @@
 import { Router, type Router as RouterType } from 'express';
 import { z } from 'zod';
 import { ALLERGENS, UNITS, guessAllergens, matchScore, normalizeBarcode } from '@mbft/shared';
-import { asyncHandler, NotFoundError, validateBody } from '../../middleware/index.js';
+import { asyncHandler, BadRequestError, NotFoundError, validateBody } from '../../middleware/index.js';
 import { sendCreated, sendNoContent, sendSuccess } from '../../utils/response.js';
 import { FoodModel, allFoodsLean } from './food.model.js';
 import { getUsdaFood, searchUsda } from './usda.service.js';
@@ -87,7 +87,7 @@ router.get(
   '/barcode/:code',
   asyncHandler(async (req, res) => {
     const code = normalizeBarcode(req.params.code);
-    if (code.length < 6) throw NotFoundError('Not a valid barcode');
+    if (code.length < 8 || /^0+$/.test(code)) throw BadRequestError('That does not look like a barcode. Check the digits.');
     const food = await FoodModel.findOne({ barcode: code }).lean();
     if (food) return sendSuccess(res, { found: 'food', food });
     const product = await lookupBarcode(code);
