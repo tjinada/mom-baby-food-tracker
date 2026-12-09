@@ -1,0 +1,198 @@
+import { useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { AlertTriangle, ChevronLeft, ChevronRight, Milk, Pencil, Soup, Trash2, Utensils } from 'lucide-react';
+import { REACTION_LABELS, type Entry, type Reaction } from '@mbft/shared';
+import { useDay, useLastDays, useSettings, useWrite } from '@/api/hooks';
+import { addDays, formatDayTitle, formatTime, localDate } from '@/lib/dates';
+import { kcal, qtyText } from '@/lib/format';
+import { KcalRing } from '@/components/KcalRing';
+import { AllergenChips, Spinner } from '@/components/ui';
+
+type Row = { t: number; kind: 'entry'; e: Entry } | { t: number; kind: 'reaction'; r: Reaction };
+
+export function TodayPage() {
+  const [date, setDate] = useState(localDate());
+  const { data: day, isLoading } = useDay(date);
+  const { data: settings } = useSettings();
+  const { data: week } = useLastDays(7);
+  const isToday = date === localDate();
+
+  const rows = useMemo<Row[]>(() => {
+    if (!day) return [];
+    return [
+      ...day.entries.map((e) => ({ t: +new Date(e.time), kind: 'entry' as const, e })),
+      ...day.reactions.map((r) => ({ t: +new Date(r.time), kind: 'reaction' as const, r })),
+    ].sort((a, b) => b.t - a.t);
+  }, [day]);
+
+  const weekAvg = useMemo(() => {
+    const past = week?.days.filter((d) => d.date !== localDate()) ?? [];
+    const logged = past.filter((d) => d.kcal > 0);
+    return logged.length ? Math.round(logged.reduce((s, d) => s + d.kcal, 0) / logged.length) : undefined;
+  }, [week]);
+
+  const target = day?.target ?? settings?.dailyKcalTarget ?? 850;
+  const eaten = day?.babyKcal ?? 0;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <header className="flex items-center justify-between pt-[max(1rem,env(safe-area-inset-top))]">
+        <button type="button" aria-label="Previous day" className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-slate-100" onClick={() => setDate(addDays(date, -1))}>
+          <ChevronLeft className="h-6 w-6" />
+        </button>
+        <div className="text-center">
+          <h1 className="text-2xl font-bold">{formatDayTitle(date)}</h1>
+          {settings?.babyName && <p className="text-[13px] text-slate-600">{settings.babyName}</p>}
+        </div>
+        <button
+          type="button"
+          aria-label="Next day"
+          disabled={isToday}
+          className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-slate-100 disabled:opacity-30"
+          onClick={() => setDate(addDays(date, 1))}
+        >
+          <ChevronRight className="h-6 w-6" />
+        </button>
+      </header>
+
+      <section className="card flex items-center gap-4 p-4">
+        <KcalRing value={eaten} target={target} />
+        <div className="flex flex-1 flex-col gap-1.5 text-[13px]">
+          <div className="text-[15px] font-semibold">
+            {eaten >= target ? 'Target reached' : `${Math.round(target - eaten)} kcal to go`}
+          </div>
+          <div className="flex justify-between"><span className="text-slate-600">Meals</span><span>{day?.babyKcalMeals ?? 0} kcal</span></div>
+          <div className="flex justify-between"><span className="text-slate-600">Nursing (est.)</span><span>{day?.babyKcalNursing ?? 0} kcal</span></div>
+          {weekAvg !== undefined && (
+            <div className="flex justify-between"><span className="text-slate-600">7-day avg</span><span>{weekAvg} kcal</span></div>
+          )}
+        </div>
+      </section>
+
+      <section className="grid grid-cols-4 gap-2">
+        <QuickLink to="/log/meal?who=baby" icon={<Soup className="h-[22px] w-[22px]" />} label="Baby meal" primary />
+        <QuickLink to="/log/nursing" icon={<Milk className="h-[22px] w-[22px] text-primary-600" />} label="Nursing" />
+        <QuickLink to="/log/meal?who=mom" icon={<Utensils className="h-[22px] w-[22px] text-mom-600" />} label="Mom meal" />
+        <QuickLink to="/log/reaction" icon={<AlertTriangle className="h-[22px] w-[22px] text-red-700" />} label="Reaction" />
+      </section>
+
+      <div className="flex items-baseline justify-between">
+        <h2 className="text-base font-semibold">Timeline</h2>
+        <span className="text-xs text-slate-600">
+          <span className="text-primary-600">●</span> Baby <span className="ml-2 text-mom-600">●</span> Mom
+        </span>
+      </div>
+
+      {isLoading ? (
+        <Spinner />
+      ) : rows.length === 0 ? (
+        <p className="card p-6 text-center text-sm text-slate-600">Nothing logged {isToday ? 'yet today' : 'on this day'}.</p>
+      ) : (
+        <ul className="card divide-y divide-slate-100">
+          {rows.map((row) => (row.kind === 'entry' ? <EntryRow key={row.e._id} e={row.e} /> : <ReactionRow key={row.r._id} r={row.r} />))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** "Rice cereal, Formula +3 more" using the part of each name before the first comma. */
+function shortList(names: string[]): string {
+  const short = names.map((n) => n.split(',')[0].split(' (')[0]);
+  return short.length > 2 ? `${short.slice(0, 2).join(', ')} +${short.length - 2} more` : short.join(', ');
+}
+
+function QuickLink({ to, icon, label, primary }: { to: string; icon: React.ReactNode; label: string; primary?: boolean }) {
+  return (
+    <Link
+      to={to}
+      className={`flex min-h-[72px] flex-col items-center justify-center gap-1.5 rounded-2xl text-xs font-semibold ${
+        primary ? 'bg-primary-600 text-white' : 'card text-slate-900'
+      }`}
+    >
+      {icon}
+      {label}
+    </Link>
+  );
+}
+
+function EntryRow({ e }: { e: Entry }) {
+  const navigate = useNavigate();
+  const del = useWrite('delete', () => `/entries/${e._id}`);
+  const isBaby = e.who === 'baby';
+  const title =
+    e.kind === 'nursing'
+      ? `Nursing, ${e.nursing?.side}`
+      : e.label || shortList(e.items.map((i) => i.foodName));
+  const sub =
+    e.kind === 'nursing'
+      ? `${e.nursing?.minutes} min`
+      : e.items.map((i) => `${qtyText(i.qty, i.unit)} ${i.foodName.toLowerCase()}`).join(' · ');
+  return (
+    <li className="flex gap-3 px-4 py-3">
+      <div className={`w-1 shrink-0 rounded ${isBaby ? 'bg-primary-600' : 'bg-mom-600'}`} />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-2">
+          <div className="text-sm font-medium">{title}</div>
+          {isBaby && (
+            <div className={`shrink-0 text-sm font-semibold ${e.kcalEstimated ? 'text-slate-600' : ''}`}>
+              {e.kcalEstimated ? '~' : ''}
+              {kcal(e.totalKcal)} kcal
+            </div>
+          )}
+        </div>
+        <div className="mt-0.5 text-xs text-slate-600">
+          {formatTime(e.time)}
+          {!isBaby && ' · Mom'}
+          {isBaby && e.kind === 'meal' && e.fractionEaten < 1 && ` · ate ${Math.round(e.fractionEaten * 100)}%`}
+        </div>
+        <div className="mt-0.5 line-clamp-2 text-xs text-slate-500">{sub}</div>
+        <div className="mt-1 flex items-center justify-between">
+          <AllergenChips allergens={e.allergens} />
+          <div className="ml-auto flex gap-1">
+            {e.kind === 'meal' && (
+              <button type="button" aria-label="Edit" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100" onClick={() => navigate(`/log/meal?id=${e._id}`)}>
+                <Pencil className="h-4 w-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Delete"
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-700"
+              onClick={() => confirm('Delete this entry?') && del.mutate(undefined)}
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function ReactionRow({ r }: { r: Reaction }) {
+  const del = useWrite('delete', () => `/reactions/${r._id}`);
+  return (
+    <li className="flex gap-3 bg-red-50/40 px-4 py-3">
+      <div className="w-1 shrink-0 rounded bg-red-700" />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-2">
+          <div className="text-sm font-medium text-red-900">Reaction: {r.types.map((t) => REACTION_LABELS[t]).join(', ')}</div>
+          <span className="chip shrink-0 bg-red-100 text-red-800">Severity {r.severity}</span>
+        </div>
+        <div className="mt-0.5 text-xs text-slate-600">{formatTime(r.time)}</div>
+        {r.notes && <div className="mt-0.5 text-xs text-slate-600">{r.notes}</div>}
+        <div className="flex justify-end">
+          <button
+            type="button"
+            aria-label="Delete reaction"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-700"
+            onClick={() => confirm('Delete this reaction?') && del.mutate(undefined)}
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    </li>
+  );
+}
