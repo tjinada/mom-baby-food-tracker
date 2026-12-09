@@ -74,3 +74,19 @@ describe('guessAllergens', () => {
     expect(guessAllergens(name).sort()).toEqual([...expected].sort());
   });
 });
+
+describe('name before amount', () => {
+  it.each([
+    ['Breast milk 100ml', 100, 'ml', 'Breast milk'],
+    ['Breast milk 4 oz', 4, 'oz', 'Breast milk'],
+    ['pumped breast milk: 90 ml', 90, 'ml', 'pumped breast milk'],
+    ['banana 1', 1, 'serving', 'banana'],
+  ])('%s', (text, qty, unit, food) => {
+    const [l] = parseMealText(text);
+    expect(l).toMatchObject({ qty, unit, foodText: food });
+    expect(l.label).toBeUndefined();
+  });
+  it('still treats a leading word as a label', () => {
+    expect(parseMealText('Snack 1tbsp mystery mash')[0]).toMatchObject({ label: 'Snack', foodText: 'mystery mash' });
+  });
+});

@@ -185,7 +185,7 @@ export function LogMealPage() {
           className="input h-36 resize-none py-2.5 leading-snug"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={who === 'baby' ? '1 tbsp rice cereal\n3.5 tbsp formula\n1 tbsp almond butter\n1 tbsp banana puree' : 'tofu stir fry\n1 cup rice'}
+          placeholder={who === 'baby' ? '120 ml breast milk\n1 tbsp rice cereal\n3.5 tbsp formula\n1 tbsp banana puree' : 'tofu stir fry\n1 cup rice'}
           autoFocus={!editId}
         />
       </label>

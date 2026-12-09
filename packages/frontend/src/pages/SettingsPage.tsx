@@ -89,11 +89,7 @@ export function SettingsPage() {
           Daily target (kcal)
           <input className="input" inputMode="numeric" value={form.dailyKcalTarget} onChange={(e) => set('dailyKcalTarget', e.target.value as unknown as number)} />
         </label>
-        <label className="label flex flex-col gap-1.5">
-          Nursing estimate (kcal per minute)
-          <input className="input" inputMode="decimal" value={form.nursingKcalPerMinute} onChange={(e) => set('nursingKcalPerMinute', e.target.value as unknown as number)} />
-          <span className="text-xs font-normal text-slate-500">Rough estimate only. Adjust if your pediatrician gives you a better number.</span>
-        </label>
+        <p className="text-xs text-slate-600">Log breast milk as part of a baby meal, for example "120 ml breast milk" or "breast milk 4 oz".</p>
       </section>
 
       <section className="card flex flex-col gap-3 p-4">

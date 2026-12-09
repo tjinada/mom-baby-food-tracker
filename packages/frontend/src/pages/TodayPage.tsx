@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, ChevronLeft, ChevronRight, Milk, Pencil, Soup, Trash2, Utensils } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, Pencil, Soup, Trash2, Utensils } from 'lucide-react';
 import { REACTION_LABELS, type Entry, type Reaction } from '@mbft/shared';
 import { useDay, useLastDays, useSettings, useWrite } from '@/api/hooks';
 import { addDays, formatDayTitle, formatTime, localDate } from '@/lib/dates';
@@ -62,8 +62,7 @@ export function TodayPage() {
           <div className="text-[15px] font-semibold">
             {eaten >= target ? 'Target reached' : `${Math.round(target - eaten)} kcal to go`}
           </div>
-          <div className="flex justify-between"><span className="text-slate-600">Meals</span><span>{day?.babyKcalMeals ?? 0} kcal</span></div>
-          <div className="flex justify-between"><span className="text-slate-600">Nursing (est.)</span><span>{day?.babyKcalNursing ?? 0} kcal</span></div>
+          <div className="flex justify-between"><span className="text-slate-600">Eaten today</span><span>{Math.round(eaten)} kcal</span></div>
           {weekAvg !== undefined && (
             <div className="flex justify-between"><span className="text-slate-600">7-day avg</span><span>{weekAvg} kcal</span></div>
           )}
@@ -72,9 +71,8 @@ export function TodayPage() {
 
       <GrowthCard />
 
-      <section className="grid grid-cols-4 gap-2">
+      <section className="grid grid-cols-3 gap-2">
         <QuickLink to="/log/meal?who=baby" icon={<Soup className="h-[22px] w-[22px]" />} label="Baby meal" primary />
-        <QuickLink to="/log/nursing" icon={<Milk className="h-[22px] w-[22px] text-primary-600" />} label="Nursing" />
         <QuickLink to="/log/meal?who=mom" icon={<Utensils className="h-[22px] w-[22px] text-mom-600" />} label="Mom meal" />
         <QuickLink to="/log/reaction" icon={<AlertTriangle className="h-[22px] w-[22px] text-red-700" />} label="Reaction" />
       </section>

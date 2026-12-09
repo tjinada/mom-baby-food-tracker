@@ -1,10 +1,9 @@
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Milk, Soup, Utensils } from 'lucide-react';
+import { AlertTriangle, Soup, Utensils } from 'lucide-react';
 import { PageHeader } from '@/components/ui';
 
 const ITEMS = [
-  { to: '/log/meal?who=baby', icon: Soup, title: 'Baby meal', sub: 'Solids, cereal, formula, pouches', color: 'text-primary-600' },
-  { to: '/log/nursing', icon: Milk, title: 'Nursing', sub: 'Side and minutes', color: 'text-primary-600' },
+  { to: '/log/meal?who=baby', icon: Soup, title: 'Baby meal', sub: 'Breast milk, solids, formula, pouches', color: 'text-primary-600' },
   { to: '/log/meal?who=mom', icon: Utensils, title: 'Mom meal', sub: 'What mom ate, for reaction patterns', color: 'text-mom-600' },
   { to: '/log/reaction', icon: AlertTriangle, title: 'Reaction', sub: 'Rash, fussiness, stool changes…', color: 'text-red-700' },
 ];

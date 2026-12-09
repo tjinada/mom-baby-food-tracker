@@ -54,12 +54,19 @@ export function parseIngredient(input: string): ParsedLine | undefined {
 
   // Leading words before the first number are a label ("Snack", "Breakfast:")
   let label: string | undefined;
+  let trailingName: string | undefined;
   const firstQty = raw.search(new RegExp(`(?:^|\\s)${QTY}`));
   if (firstQty > 0) {
-    const lead = raw.slice(0, firstQty).trim().replace(/[:\-–]+$/, '').trim();
-    if (lead && lead.split(/\s+/).length <= 3) {
+    const lead = raw.slice(0, firstQty).trim().replace(/[:\-–,]+$/, '').trim();
+    const tail = raw.slice(firstQty).trim();
+    // "Breast milk 100ml": the name comes first and only an amount follows
+    const tailOnlyAmount = new RegExp(`^${QTY}\\s*(fl\\.?\\s?oz|[A-Za-z]+\\.?)?$`).exec(tail);
+    if (lead && tailOnlyAmount && (!tailOnlyAmount[1] || normalizeUnit(tailOnlyAmount[1]))) {
+      trailingName = lead;
+      raw = tail;
+    } else if (lead && lead.split(/\s+/).length <= 3) {
       label = lead;
-      raw = raw.slice(firstQty).trim();
+      raw = tail;
     }
   }
 
@@ -79,6 +86,7 @@ export function parseIngredient(input: string): ParsedLine | undefined {
     if (unit) rest = rest.slice(um[1].length).trim();
   }
   rest = rest.replace(/^of\s+/i, '').trim();
+  if (!rest && trailingName) rest = trailingName;
   if (!rest) return undefined;
 
   return {
