@@ -1,0 +1,16 @@
+{
+  "name": "mbft-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Browser tests against an in-memory mock API. Never point these at a real server.",
+  "scripts": {
+    "mock": "node mock-server.mjs",
+    "test": "node flows.mjs",
+    "audit": "node audit.mjs",
+    "shots": "node shots.mjs"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "playwright": "^1.48.0"
+  }
+}

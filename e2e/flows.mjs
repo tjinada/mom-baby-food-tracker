@@ -1,0 +1,354 @@
+import { chromium } from 'playwright';
+import { B, seed, api, day } from './seed.mjs';
+let pass = 0; const fails = [];
+const check = (name, ok, extra = '') => { ok ? pass++ : fails.push(name + ' ' + extra); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' :: ' + String(extra).slice(0, 300))); };
+const b = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, colorScheme: 'dark', timezoneId: 'America/Toronto', acceptDownloads: true });
+const p = await ctx.newPage(); p.setDefaultTimeout(6000);
+const errs = []; p.on('pageerror', e => errs.push(String(e))); p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text()) && errs.push(m.text()));
+p.on('dialog', d => { errs.push('NATIVE DIALOG: ' + d.message()); d.dismiss(); });
+const w = ms => p.waitForTimeout(ms);
+const body = () => p.evaluate(() => document.body.innerText.replace(/\s+/g, ' '));
+const has = async (t) => (await body()).includes(t);
+const dump = async () => (await api('GET', '/_dump'));
+const only = process.argv[2];
+const step = async (name, fn) => { if (only && !name.includes(only)) return; try { await fn(); } catch (e) { check(name, false, String(e).split('\n').slice(0, 2).join(' ')); await p.screenshot({ path: `./shots/FAIL-${name.replace(/\W+/g, '_')}.png` }); } };
+const fresh = async () => { await api('POST', '/_reset'); await api('PUT', '/settings', { babyName: 'Kai', birthDate: '2026-01-27', dailyKcalTarget: 850, showKcalTarget: true, reactionWindowHours: { min: 2, max: 48 } }); for (const f of (await api('GET', '/foods')).filter(f => f.favorite)) await api('PUT', `/foods/${f._id}`, { favorite: false }); await p.goto(B + '/'); await p.evaluate(() => localStorage.clear()); };
+
+await step('01 formula is never guessed', async () => {
+  await fresh(); await p.goto(B + '/log/meal?who=baby'); await w(500);
+  await p.fill('textarea', '3.5 tbsp formula'); await w(600);
+  check('01 asks prepared or powder', await p.getByRole('button', { name: 'Prepared (liquid)' }).count() === 1 && await p.getByRole('button', { name: 'Dry powder' }).count() === 1);
+  const btn = p.locator('button.btn-primary').last(); const label = await btn.innerText();
+  check('01 no calorie total before the choice', !/\d+ kcal/.test(label), label);
+  await btn.click(); await w(400);
+  check('01 save is blocked until chosen', (await dump()).entries.length === 0 && await has('Choose prepared or powder'));
+  await p.getByRole('button', { name: 'Prepared (liquid)' }).click(); await w(500);
+  const prepared = await p.locator('button.btn-primary').last().innerText();
+  check('01 prepared 3.5 tbsp = 35 kcal', /35 kcal/.test(prepared), prepared);
+  await p.fill('textarea', '3.5 tbsp formula powder'); await w(600);
+  const powder = await p.locator('button.btn-primary').last().innerText();
+  check('01 powder 3.5 tbsp = 143 kcal', /143 kcal/.test(powder), powder);
+  await p.fill('textarea', '2 scoops formula'); await w(600);
+  check('01 scoops mean powder without asking', await p.getByRole('button', { name: 'Prepared (liquid)' }).count() === 0 && /89 kcal/.test(await p.locator('button.btn-primary').last().innerText()), await p.locator('button.btn-primary').last().innerText());
+});
+
+await step('02 unknown is not zero', async () => {
+  await fresh(); await p.goto(B + '/log/meal?who=baby'); await w(500);
+  await p.fill('textarea', '2 tbsp mystery stew\n1 tbsp banana puree'); await w(700);
+  check('02 status says incomplete', await has('Calories incomplete'));
+  const btn = p.locator('button.btn-primary').last();
+  check('02 button names the unknown', (await btn.innerText()) === 'Save with unknown calories', await btn.innerText());
+  await btn.click(); await w(800);
+  const e = (await dump()).entries[0];
+  check('02 stored as partial, not 0', e && e.kcalStatus === 'partial' && e.unknownCount === 1 && e.items[0].kcalKnown === false && Math.round(e.totalKcal) === 13, JSON.stringify(e && { s: e.kcalStatus, u: e.unknownCount, t: e.totalKcal }));
+  await p.goto(B + '/'); await w(800); const t = await body();
+  check('02 Today marks the day incomplete', /Incomplete/.test(t) && /At least 13 kcal/.test(t) && /1 item has no calories/.test(t), t.slice(0, 400));
+  check('17 no "to target" shortfall on an incomplete day', !/kcal to target/.test(t), t.slice(0, 300));
+  const direct = await fetch(B + '/api/entries', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ who: 'baby', kind: 'meal', time: new Date().toISOString(), items: [{ foodName: 'Mystery', qty: 1, unit: 'tbsp' }], groups: [{ kind: 'bowl', fraction: 1 }] }) });
+  check('02 server refuses unknowns without acknowledgement', direct.status === 400, direct.status);
+});
+
+await step('03 bowl and bottle have their own share', async () => {
+  await fresh(); await p.goto(B + '/log/meal?who=baby'); await w(500);
+  await p.fill('textarea', '2 tbsp rice cereal\n1 tbsp banana puree\n120 ml breast milk'); await w(700);
+  await p.getByRole('button', { name: /^Breast milk 120 ml/ }).click(); await w(400);
+  await p.getByRole('radio', { name: /separate/i }).click(); await w(200);
+  const done = p.getByRole('button', { name: /^(Done|Apply|Save)$/ }); if (await done.count()) await done.first().click(); else await p.keyboard.press('Escape'); await w(400);
+  check('03 separate feed section appears', await has('Separate feed'));
+  await p.getByRole('radiogroup', { name: /bowl/i }).getByRole('radio', { name: 'Half' }).click(); await w(400);
+  const label = await p.locator('button.btn-primary').last().innerText();
+  // bowl: (30 + 13.35) / 2 = 21.7 ; milk 120 ml * 1.03 * 0.7 = 86.5 ; total 108.2
+  check('03 half the bowl plus the whole bottle = 108 kcal', /108 kcal/.test(label), label);
+  await p.locator('button.btn-primary').last().click(); await w(700);
+  const e = (await dump()).entries[0];
+  check('03 stored with two groups', e?.groups?.length === 2 && e.groups[0].fraction === 0.5 && e.groups[1].fraction === 1 && e.groups[1].kind === 'separate', JSON.stringify(e?.groups));
+  check('03 by category: milk 86.5, solid 21.7', Math.abs(e.kcalBy.breast_milk - 86.52) < 0.01 && Math.abs(e.kcalBy.solid - 21.675) < 0.01, JSON.stringify(e.kcalBy));
+});
+
+await step('03b eaten more than prepared is rejected', async () => {
+  await fresh(); await p.goto(B + '/log/meal?who=baby'); await w(500);
+  await p.fill('textarea', '2 tbsp rice cereal'); await w(600);
+  await p.getByRole('radio', { name: 'Measured amounts' }).click(); await w(200);
+  await p.getByLabel('Prepared', { exact: true }).fill('4'); await p.getByLabel('Eaten', { exact: true }).fill('5'); await w(400);
+  check('03b message explains', /more than|cannot be more/i.test(await body()), (await body()).slice(300, 700));
+  await p.locator('button.btn-primary').last().click(); await w(500);
+  check('03b nothing saved', (await dump()).entries.length === 0);
+  await p.getByLabel('Eaten', { exact: true }).fill('1'); await w(400);
+  check('03b 1 of 4 tbsp = 25% = 8 kcal', /8 kcal/.test(await p.locator('button.btn-primary').last().innerText()) && await has('25%'), await p.locator('button.btn-primary').last().innerText());
+});
+
+await step('04 calculation is explained', async () => {
+  await fresh(); await p.goto(B + '/log/meal?who=baby'); await w(500); await p.fill('textarea', '2 tbsp rice cereal'); await w(600);
+  await p.getByRole('radiogroup', { name: /bowl/i }).getByRole('radio', { name: 'One quarter' }).click(); await w(300);
+  await p.getByText('How calculated').click(); await w(300); const t = await body();
+  check('04 shows the steps', /3\.75 g/.test(t) && /400 kcal/.test(t) && /25%/.test(t), t.slice(t.indexOf('How calculated'), t.indexOf('How calculated') + 400));
+});
+
+await step('05+16 reaction form', async () => {
+  await fresh();
+  const t0 = new Date(Date.now() - 60 * 60000).toISOString(), t1 = new Date(Date.now() - 5 * 36e5).toISOString();
+  const foods = await api('GET', '/foods'); const bp = foods.find(f => f.name === 'Banana puree'), tofu = foods.find(f => f.name === 'Tofu');
+  await api('POST', '/entries', { who: 'baby', kind: 'meal', time: t0, items: [{ foodId: bp._id, foodName: bp.name, qty: 1, unit: 'tbsp' }], groups: [{ kind: 'bowl', fraction: 1 }] });
+  await api('POST', '/entries', { who: 'mom', kind: 'meal', time: t1, items: [{ foodId: tofu._id, foodName: tofu.name, qty: 1, unit: 'cup' }], fractionEaten: 1 });
+  await p.goto(B + '/log/reaction'); await w(900);
+  check('16 no severity preselected', await p.getByRole('radiogroup', { name: /sever/i }).getByRole('radio', { checked: true }).count() === 0);
+  check('05 symptoms are checkboxes', await p.getByRole('checkbox', { name: 'Hives' }).count() === 1);
+  await p.getByRole('checkbox', { name: 'Hives' }).click();
+  await p.locator('button.btn-primary').last().click(); await w(400);
+  check('16 cannot save without severity', (await dump()).reactions.length === 0 && /severe|severity/i.test(await body()));
+  let t = await body();
+  check('05 window shown, recent hours explained', /last 2 hours before the reaction are left out/i.test(t), t.slice(0, 600));
+  check('05 mom food in window is listed', /Tofu|Mom's food/.test(t));
+  check('05 excluded food is counted, not hidden silently', /1 (food|entry|item|feed)/i.test(t) || /Include the last 2 hours/.test(t), t);
+  await p.getByRole('button', { name: /Include the last 2 hours/ }).click(); await w(400); t = await body();
+  check('05 including recent hours shows the banana', /Banana puree|Recent/.test(t), t.slice(0, 900));
+  check('05 setting itself unchanged', (await api('GET', '/settings')).reactionWindowHours.min === 2);
+  check('05 no causal claim', /does not establish a cause/i.test(t));
+  await p.getByRole('checkbox', { name: 'Other' }).click(); await w(200);
+  await p.getByRole('radiogroup', { name: /sever/i }).getByRole('radio').nth(2).click();
+  await p.locator('button.btn-primary').last().click(); await w(400);
+  check('05 "Other" needs a description', (await dump()).reactions.length === 0);
+  await p.getByLabel(/other/i).last().fill('Red cheeks'); await p.locator('button.btn-primary').last().click(); await w(700);
+  const r = (await dump()).reactions[0];
+  check('16 reaction saved with chosen severity', r?.severity === 3 && r.otherText === 'Red cheeks', JSON.stringify(r));
+});
+
+await step('06 dialogs trap and return focus', async () => {
+  await fresh(); await p.goto(B + '/'); await w(600);
+  const logBtn = p.getByRole('navigation').getByRole('button', { name: /Log/ }); await logBtn.focus(); await p.keyboard.press('Enter'); await w(500);
+  check('06 sheet is a labelled modal dialog', await p.getByRole('dialog', { name: 'What would you like to log?' }).count() === 1 && await p.locator('[role=dialog][aria-modal=true]').count() === 1);
+  check('06 focus moved into the dialog', await p.evaluate(() => !!document.activeElement?.closest('[role=dialog]')));
+  check('06 page behind is inert', await p.evaluate(() => document.getElementById('root').inert === true));
+  let inside = true; for (let i = 0; i < 30; i++) { await p.keyboard.press('Tab'); inside &&= await p.evaluate(() => !!document.activeElement?.closest('[role=dialog]')); }
+  check('06 Tab stays inside (30 presses)', inside);
+  for (let i = 0; i < 5; i++) { await p.keyboard.press('Shift+Tab'); inside &&= await p.evaluate(() => !!document.activeElement?.closest('[role=dialog]')); }
+  check('06 Shift+Tab stays inside', inside);
+  await p.keyboard.press('Escape'); await w(400);
+  check('06 Escape closes', await p.locator('[role=dialog]').count() === 0);
+  check('06 focus returns to the Log button', await p.evaluate(() => document.activeElement?.textContent?.includes('Log')));
+  check('06 opening the sheet created nothing', (await dump()).entries.length === 0);
+});
+
+await step('08+20 quick log keeps the selected day', async () => {
+  await fresh(); await p.goto(B + '/'); await w(600);
+  await p.getByRole('button', { name: /Previous day/i }).click(); await p.getByRole('button', { name: /Previous day/i }).click(); await w(400);
+  await p.getByRole('navigation').getByRole('button', { name: /Log/ }).click(); await w(400);
+  const n = await p.getByRole('dialog').getByRole('button').count();
+  check('08 eight options in the sheet', n >= 9, n);
+  await p.getByRole('dialog').getByRole('button', { name: 'Breast milk' }).click(); await w(700);
+  check('20 URL carries the day', p.url().includes('date=' + day(2)), p.url());
+  const v = await p.getByLabel('Time').inputValue();
+  check('20 time field is on the selected day', v.startsWith(day(2)), v);
+  await p.getByRole('button', { name: 'Increase' }).click().catch(async () => { await p.getByRole('button', { name: /\+|more|add 10/i }).first().click(); }); await w(200);
+});
+
+await step('09 milk bottle', async () => {
+  await fresh(); await p.goto(B + '/log/milk?type=breast_milk'); await w(700);
+  const amount = p.getByLabel(/Amount drunk/i).first();
+  await amount.fill('120'); await w(400);
+  let t = await body();
+  check('09 preview 120 ml = 87 kcal, marked estimate', /87 kcal/.test(t) && /Estimate/.test(t), t.slice(0, 500));
+  await p.getByRole('radio', { name: 'fl oz' }).click(); await w(300);
+  check('09 switching unit keeps the quantity (4.06 fl oz)', /^4\.0[56]/.test(await amount.inputValue()) && /87 kcal/.test(await body()), await amount.inputValue());
+  await p.getByRole('radio', { name: 'ml', exact: true }).click(); await w(200);
+  check('09 and back to 120 ml', (await amount.inputValue()) === '120', await amount.inputValue());
+  await api('POST', '/_delay', { ms: 600 });
+  const btn = p.locator('button.btn-primary').last(); await btn.dblclick({ delay: 30 }); await btn.click({ force: true }).catch(() => {}); await w(1800);
+  await api('POST', '/_delay', { ms: 0 });
+  const d = await dump();
+  check('22 triple tap stores one bottle', d.entries.length === 1, d.entries.length);
+  check('09 stored as a bottle feed', d.entries[0]?.feed?.type === 'breast_milk' && Math.abs(d.entries[0].totalKcal - 86.52) < 0.01, JSON.stringify(d.entries[0]?.feed));
+  const again = await fetch(B + '/api/entries', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ who: 'baby', kind: 'meal', time: d.entries[0].time, items: d.entries[0].items.map(({ foodId, foodName, qty, unit }) => ({ foodId, foodName, qty, unit, group: 0 })), groups: [{ kind: 'separate', fraction: 1 }], clientId: d.entries[0].clientId }) });
+  check('22 same clientId is not stored twice', (await dump()).entries.length === 1 && again.ok);
+});
+
+await step('09 nursing', async () => {
+  await fresh(); await p.goto(B + '/log/milk?type=nursing'); await w(700);
+  await p.getByRole('button', { name: '10 min' }).click(); await p.getByRole('radio', { name: 'Left' }).click(); await w(200);
+  check('09 says calories are not estimated from time', await has('Calories are not estimated from time'));
+  await p.locator('button.btn-primary').last().click(); await w(800);
+  const e = (await dump()).entries[0];
+  check('09 nursing saved with unknown calories', e?.kind === 'nursing' && e.nursing.minutes === 10 && e.nursing.side === 'left' && e.totalKcal === 0 && e.kcalStatus === 'unknown', JSON.stringify(e && { k: e.kind, n: e.nursing, t: e.totalKcal, s: e.kcalStatus }));
+  await p.goto(B + '/'); await w(800); const t = await body();
+  check('09 Today lists the session without calories', /Nursing/.test(t) && /10 min/.test(t) && !/~?\d+ kcal\s+(Edit)?\s*Nursing/.test(t), t.slice(0, 600));
+});
+
+await step('10+11 saved meal with batch amount', async () => {
+  await fresh(); const m = await api('POST', '/meals/saved', { name: 'Morning cereal bowl', who: 'baby', text: '2 tbsp rice cereal\n3.5 tbsp prepared formula\n1 tbsp banana puree', yield: { qty: 6, unit: 'tbsp' } });
+  await p.goto(B + '/foods?tab=meals'); await w(700);
+  check('10 saved meals have a home with yield shown', await has('Morning cereal bowl') && await has('makes 6 tbsp'));
+  check('10 opening the list logs nothing', (await dump()).entries.length === 0);
+  await p.getByRole('button', { name: 'Use this meal' }).click(); await w(1000);
+  check('10 still nothing logged after opening the draft', (await dump()).entries.length === 0);
+  check('11 prepared amount comes from the recipe', (await p.getByLabel('Prepared', { exact: true }).inputValue()) === '6', await p.getByLabel('Prepared', { exact: true }).inputValue().catch(() => 'no field'));
+  await p.getByLabel('Eaten', { exact: true }).fill('3'); await w(500);
+  // whole = 30 + 34.67 + 13.35 = 78.02 ; half = 39.0
+  const label = await p.locator('button.btn-primary').last().innerText();
+  check('11 3 of 6 tbsp eaten = 39 kcal', /39 kcal/.test(label) && await has('50%'), label);
+  await p.locator('button.btn-primary').last().click(); await w(800);
+  const e = (await dump()).entries[0];
+  check('11 prepared and eaten are both stored', e?.groups?.[0]?.prepared?.qty === 6 && e.groups[0].eaten.qty === 3 && e.groups[0].fraction === 0.5 && Math.abs(e.wholeKcal - 78.02) < 0.05, JSON.stringify(e?.groups));
+  await p.goto(B + '/foods?tab=meals'); await w(600);
+  await p.getByRole('button', { name: 'Duplicate Morning cereal bowl' }).click(); await w(600);
+  check('10 duplicate makes a copy', (await dump()).saved.length === 2 && await has('Morning cereal bowl (copy)'));
+  await p.getByRole('button', { name: 'Edit Morning cereal bowl (copy)' }).click(); await w(400);
+  await p.getByLabel('Batch amount').fill(''); await p.getByRole('button', { name: 'Save changes' }).click(); await w(600);
+  check('10 edit can clear the batch amount', (await dump()).saved.find(s => /copy/.test(s.name)).yield === undefined);
+});
+
+await step('12+13 food lookup and creation', async () => {
+  await fresh(); await p.goto(B + '/foods'); await w(700);
+  const before = (await dump()).foods.length;
+  await p.getByLabel('Search foods').fill('quinoa'); await w(400);
+  check('12 no local match offers next steps', await has('None of your foods match') && await p.getByRole('button', { name: /Search USDA for/ }).count() === 1);
+  await p.getByRole('button', { name: /Search USDA for/ }).click(); await w(900);
+  check('12 the words carry over to USDA', (await p.getByLabel('Food to look up').inputValue()) === 'quinoa');
+  check('12 searching imports nothing', (await dump()).foods.length === before);
+  await p.getByRole('dialog').locator('ul button').first().click(); await w(800);
+  check('12 preview shown before import', await has('Check before importing') && await has('kcal / 100 g') && (await dump()).foods.length === before);
+  await p.getByRole('button', { name: 'Import this food' }).click(); await w(900);
+  check('12 import happens only on the explicit button', (await dump()).foods.length === before + 1);
+  await p.keyboard.press('Escape'); await w(300);
+  await p.getByLabel('Search foods').fill('failword'); await p.getByRole('button', { name: /Search USDA for/ }).click(); await w(900);
+  check('12 a lookup failure is explained with a retry', await has('USDA lookup limit reached') && await p.getByRole('button', { name: 'Try again' }).count() === 1);
+  await p.keyboard.press('Escape'); await w(300);
+  await p.getByRole('button', { name: 'Add food' }).click(); await w(500);
+  check('13 the search words prefill the name', (await p.getByLabel('Name', { exact: true }).inputValue()) === 'failword');
+  await p.getByLabel('Name', { exact: true }).fill('Oat pouch');
+  await p.getByLabel('Calories', { exact: true }).fill('70'); await p.getByLabel('Unit').selectOption('pouch'); await w(200);
+  check('13 a count unit asks for its weight instead of guessing', await has('weighs in grams'));
+  await p.getByRole('button', { name: 'Add food', exact: true }).last().click(); await w(400);
+  check('13 cannot save without the weight', (await dump()).foods.length === before + 1);
+  await p.getByLabel(/That amount weighs/).fill('113'); await w(300);
+  check('13 conversion is shown live', await has('= 61.9 kcal per 100 g, and 1 pouch = 113 g'));
+  await p.getByRole('dialog').getByRole('button', { name: 'Add food', exact: true }).click(); await w(800);
+  const f = (await dump()).foods.find(x => x.name === 'Oat pouch');
+  check('13 stored at full precision with its label', f && Math.abs(f.kcalPer100g - 7000 / 113) < 1e-9 && f.gramsPer.pouch === 113 && f.label?.kcal === 70 && f.allergensReviewed === false, JSON.stringify(f));
+});
+
+await step('14 camera unavailable', async () => {
+  await p.goto(B + '/foods'); await w(600); await p.getByRole('button', { name: 'Scan a package' }).click(); await w(500);
+  check('14 camera does not start by itself', await p.getByRole('button', { name: 'Scan with the camera' }).count() === 1);
+  await p.getByRole('button', { name: 'Scan with the camera' }).click(); await w(1500);
+  const t = await body();
+  check('14 failure is explained with ways forward', /(Camera permission is off|The camera could not start)/.test(t) && await p.getByRole('button', { name: 'Take a photo of the barcode' }).count() === 1 && await p.getByLabel('Or type the digits').count() === 1, t.slice(0, 400));
+  await p.getByLabel('Or type the digits').fill('123456789012'); await p.getByRole('button', { name: 'Look up', exact: true }).click(); await w(800);
+  check('14 unknown barcode: clear message, nothing saved', await has('No product found for') && await has('Nothing has been saved'));
+});
+
+await step('15 mom meal allergen review', async () => {
+  await fresh(); await p.goto(B + '/log/meal?who=mom'); await w(500);
+  await p.fill('textarea', '1 cup tofu\n1 tbsp peanut butter'); await w(800);
+  const t = await body();
+  check('15 allergens are shown as a guess to review', /guess|review|check/i.test(t) && /Soy/.test(t) && /Peanut/.test(t), t.slice(0, 700));
+  check('15 mom meal shows no calorie total', !/Log meal · \d+ kcal/.test(t));
+  await p.locator('button.btn-primary').last().click(); await w(800);
+  const e = (await dump()).entries[0];
+  check('15 saved with allergens and a reviewed flag per item', e?.who === 'mom' && e.allergens.includes('soy') && e.allergens.includes('peanut') && e.items.every(i => 'allergensReviewed' in i || 'allergensInferred' in i), JSON.stringify(e?.items?.map(i => ({ a: i.allergens, r: i.allergensReviewed, inf: i.allergensInferred }))));
+});
+
+await step('17+19 insights', async () => {
+  await seed(); await p.goto(B + '/insights'); await w(1000); let t = await body();
+  check('17 average names its denominator', /Mean of the 6 days with logs, out of 7/.test(t), t.slice(0, 500));
+  check('17 missing day is left out, not zero', /1 day has no logs and is left out, not counted as zero/.test(t));
+  check('19 chart has a text alternative', await p.locator('svg[role=img][aria-label]').count() >= 1);
+  await p.getByText('Show the numbers as a table').click(); await w(300); t = await body();
+  check('19 table shows the gap as "Nothing logged"', /Nothing logged/.test(t) && await p.locator('table').count() === 1);
+  await p.getByRole('radio', { name: '30 days' }).click(); await w(900);
+  check('19 30-day range loads', /out of 30/.test(await body()));
+  await p.getByRole('radio', { name: 'Reactions' }).click(); await w(900); t = await body();
+  check('19 reaction history lists both reactions', /2 of 2 reactions/.test(t) && /Vomiting/.test(t) && /Hives/.test(t), t.slice(0, 500));
+  await p.getByLabel('Symptom').selectOption('vomiting'); await w(300);
+  check('19 symptom filter works', /1 of 2 reactions/.test(await body()));
+  await p.getByRole('button', { name: 'Foods logged before' }).first().click(); await w(900);
+  check('19 exposure history opens from a reaction', /does not establish a cause/i.test(await body()));
+});
+
+await step('18 growth lives in Insights', async () => {
+  await p.goto(B + '/settings'); await w(700);
+  check('18 Settings has no weigh-in form', await p.getByLabel(/Weight/).count() === 0 && await has('Weights and lengths now live under Insights'));
+  await p.goto(B + '/insights?tab=growth'); await w(900); let t = await body();
+  check('18 latest weight and changes', /6\.9 kg/.test(t) && /\+190 g/.test(t) && /g\/day/.test(t), t.slice(0, 600));
+  check('18 no percentiles claimed', /Percentiles and WHO curves are not shown/.test(t));
+  await p.getByRole('button', { name: 'Add measurement' }).click(); await w(400);
+  await p.getByRole('button', { name: 'Save measurement' }).click(); await w(300);
+  check('18 empty measurement refused', await has('Enter a weight, a length, or both.'));
+  await p.getByLabel('Weight (kg)').fill('7.02'); await p.getByRole('button', { name: 'Save measurement' }).click(); await w(800);
+  check('18 measurement added', (await dump()).growth.length === 4 && await has('7.02 kg'));
+  await fresh(); await api('POST', '/growth', { date: day(1), weightKg: 6.9 }); await p.goto(B + '/insights?tab=growth'); await w(800);
+  check('18 one weight shows no trend', await has('a single weight says nothing about direction or rate'));
+});
+
+await step('22 failed save keeps the form, drafts survive', async () => {
+  await fresh(); await p.goto(B + '/log/meal?who=baby'); await w(500);
+  await p.fill('textarea', '2 tbsp rice cereal\n1 tbsp banana puree'); await w(700);
+  await p.reload(); await w(900);
+  check('22 unsaved meal is offered back after a reload', /Unsaved meal from/.test(await body()));
+  await p.getByRole('button', { name: /Restore|Continue|Resume/ }).click(); await w(500);
+  check('22 draft restored', (await p.locator('textarea').inputValue()).includes('rice cereal'));
+  check('22 a draft is not an entry', (await dump()).entries.length === 0);
+  await api('POST', '/_fail', { count: 1 });
+  await p.locator('button.btn-primary').last().click(); await w(900);
+  check('22 failure is shown and the form is intact', await p.getByRole('alert').count() >= 1 && (await p.locator('textarea').inputValue()).includes('rice cereal') && (await dump()).entries.length === 0, (await body()).slice(0, 300));
+  await p.locator('button.btn-primary').last().click(); await w(900);
+  check('22 retry saves exactly once', (await dump()).entries.length === 1);
+  await p.goto(B + '/log/meal?who=baby'); await w(700);
+  check('22 draft cleared after saving', !/Unsaved meal from/.test(await body()));
+});
+
+await step('22b history is not silently recalculated', async () => {
+  const e0 = (await dump()).entries[0]; const rc = (await dump()).foods.find(f => f.name === 'Rice cereal, infant, dry');
+  await api('PUT', `/foods/${rc._id}`, { kcalPer100g: 800 });
+  check('22b stored entry unchanged after food edit', Math.abs((await dump()).entries[0].totalKcal - e0.totalKcal) < 1e-9);
+  await p.goto(B + `/log/meal?id=${e0._id}`); await w(1000); let t = await body();
+  check('22b edit screen keeps logged values and says so', /logged|since this meal|today's values/i.test(t), t.slice(0, 600));
+  const before = await p.locator('button.btn-primary').last().innerText();
+  await p.getByLabel('Notes (optional)').fill('note only'); await p.locator('button.btn-primary').last().click(); await w(800);
+  const e1 = (await dump()).entries[0];
+  check('22b saving a note keeps the logged calories', Math.abs(e1.totalKcal - e0.totalKcal) < 1e-9 && e1.notes === 'note only', `${e0.totalKcal} -> ${e1.totalKcal} (${before})`);
+  await p.goto(B + `/log/meal?id=${e0._id}`); await w(1000);
+  await p.getByRole('button', { name: /Use today's values/ }).click(); await w(400);
+  await p.locator('button.btn-primary').last().click(); await w(800);
+  const e2 = (await dump()).entries[0];
+  check('22b recalculation only on request', Math.abs(e2.totalKcal - (60 + 13.35)) < 0.01, e2.totalKcal);
+});
+
+await step('23 empty states', async () => {
+  await fresh();
+  for (const [url, text] of [['/', /Nothing logged/i], ['/insights', /Nothing logged in the last 7 days/], ['/insights?tab=reactions', /No reactions logged/], ['/insights?tab=growth', /No weight recorded yet/], ['/foods?tab=meals', /No saved meals yet/], ['/foods?tab=favorites', /No favourites yet/]]) {
+    await p.goto(B + url); await w(700); const t = await body(); check('23 empty state ' + url, text.test(t), t.slice(0, 200));
+  }
+  await p.goto(B + '/'); await w(600); const t = await body();
+  check('17 empty day shows no shortfall and no 0%', !/kcal to target/.test(t) && !/\b0%/.test(t), t.slice(0, 300));
+});
+
+await step('24 visit summary', async () => {
+  await seed(); await p.goto(B + '/insights/report'); await w(1200); const t = await body();
+  check('24 preview before export', /Feeding and growth summary/.test(t) && /Kai/.test(t) && /Day by day/.test(t) && /Reactions \(2\)/.test(t));
+  check('24 no diagnosis language', /not a medical assessment/.test(t) && /does not identify a cause/.test(t));
+  await p.getByLabel(/Every feed and meal/).check(); await w(1000);
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Download CSV' }).click()]);
+  const path = await dl.path(); const fs = await import('node:fs'); const csv = fs.readFileSync(path, 'utf8');
+  check('24 CSV has every section', /INTAKE SUMMARY/.test(csv) && /DAY BY DAY/.test(csv) && /REACTIONS/.test(csv) && /GROWTH/.test(csv) && /EVERY FEED AND MEAL/.test(csv), csv.slice(0, 200));
+  const gap = csv.split('\r\n').find(l => /nothing logged/.test(l));
+  check('24 a day with no logs has blank cells, not zeros', gap && /nothing logged,,,,,,,,,/.test(gap), gap);
+  check('24 unknown item has a blank calorie cell', /Vegetable soup,4,tbsp,0\.5,,no/.test(csv), csv.split('\r\n').find(l => /Vegetable soup/.test(l)));
+  await p.getByLabel('Reactions', { exact: false }).first().uncheck(); await w(300);
+  check('24 sections can be left out', !/Reactions \(2\)/.test(await body()));
+  await p.emulateMedia({ media: 'print' }); await w(300);
+  check('24 print hides navigation and controls', await p.getByRole('navigation').isHidden() && await p.getByRole('button', { name: 'Download CSV' }).isHidden());
+  await p.emulateMedia({ media: 'screen' });
+});
+
+await step('settings target toggle', async () => {
+  await fresh(); await p.goto(B + '/settings'); await w(700);
+  await p.getByRole('switch').uncheck(); await p.getByRole('button', { name: 'Save changes' }).click(); await w(800);
+  check('target can be switched off', (await api('GET', '/settings')).showKcalTarget === false);
+  await p.goto(B + '/'); await w(700);
+  check('Today without target shows no target text', !/of 850 kcal/.test(await body()));
+});
+
+console.log(`\n${pass} passed, ${fails.length} failed`); fails.forEach(f => console.log(' - ' + f));
+console.log('console errors:', errs.length ? [...new Set(errs)].slice(0, 6) : 'none');
+await b.close();
