@@ -6,7 +6,7 @@ import { xaiAvailable, xaiBearer } from '../xai/xai.auth.js';
 const PROMPT = `You are reading photos of a packaged food: the front, the nutrition facts table and/or the ingredient list.
 Labels may be bilingual (English/French, Canadian). Read only what is printed; do not guess values that are not visible.
 Return:
-- name: the product name in English (short, as on the front). If not visible, describe it from the ingredients.
+- name: the product name in English, only if it is printed in the photos (short, as on the front). If it is not visible, use null: do not make one up from the ingredients.
 - brand: brand if visible.
 - servingText: the serving size exactly as printed in English, e.g. "2 tbsp (32 g)".
 - servingGrams: grams (or ml for liquids) in one serving, from the label.
@@ -111,7 +111,8 @@ export async function readLabel(images: string[]): Promise<BarcodeProduct & { in
   const digits = read.barcode ? normalizeBarcode(read.barcode) : '';
   return {
     barcode: digits.length >= 8 ? digits : '',
-    name: read.name?.trim() || 'Scanned product',
+    // No name in the photo: left empty so the form asks for it, rather than inventing one
+    name: read.name?.trim() || '',
     brand: read.brand?.trim() || undefined,
     kcalPer100g,
     kcalPerServing,

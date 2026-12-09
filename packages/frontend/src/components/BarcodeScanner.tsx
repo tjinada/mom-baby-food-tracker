@@ -169,7 +169,8 @@ export function productToInitial(p: Extract<BarcodeLookup, { found: 'product' }>
   const sv = parseServingText(p.servingText);
   const from = p.source === 'label' ? 'your label photos' : p.source === 'usda' ? 'the USDA database' : 'Open Food Facts, a public product database';
   return {
-    name: p.brand && !p.name.toLowerCase().includes(p.brand.toLowerCase()) ? `${p.brand} ${p.name}` : p.name,
+    name: !p.name ? '' : p.brand && !p.name.toLowerCase().includes(p.brand.toLowerCase()) ? `${p.brand} ${p.name}` : p.name,
+    nameMissing: !p.name,
     alias,
     label,
     kcalPer100g: !label && p.kcalPer100g !== undefined ? Math.round(p.kcalPer100g * 10) / 10 : undefined,

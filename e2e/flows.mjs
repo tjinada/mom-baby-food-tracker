@@ -277,6 +277,25 @@ await step('13d a label photo is read as soon as it is taken', async () => {
   check('13d nothing is saved by reading a photo', !(await dump()).foods.some(f => /Bolognese/.test(f.name)));
 });
 
+await step('13e a label photo without the product name asks for it', async () => {
+  await fresh(); await api('POST', '/_seed', {}); await api('POST', '/_label', { noName: true }); await p.goto(B + '/foods'); await w(600);
+  await p.getByRole('button', { name: 'Scan a package' }).click(); await w(500);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await p.locator('input[type=file][multiple]').setInputFiles({ name: 'label.png', mimeType: 'image/png', buffer: png }); await w(1200);
+  const nameBox = p.getByRole('dialog').locator('input.input').first();
+  check('13e the name is left empty, not invented', await nameBox.inputValue() === '' && !(await has('Scanned product')), await nameBox.inputValue());
+  check('13e the form says the name was not in the photo', await has('The product name was not in the photo'));
+  check('13e the calories are still filled in', await p.getByLabel('Calories', { exact: true }).inputValue() === '120');
+  await p.getByRole('dialog').getByRole('button', { name: 'Add food', exact: true }).click(); await w(500);
+  check('13e it cannot be saved without a name', await has('Give the food a name.') && (await dump()).foods.every(f => f.name));
+  await nameBox.fill('Beef bolognese pouch'); await w(200);
+  check('13e the hint goes once a name is typed', !(await has('The product name was not in the photo')));
+  await p.getByRole('dialog').getByRole('button', { name: 'Add food', exact: true }).click(); await w(800);
+  const f = (await dump()).foods.find(x => x.name === 'Beef bolognese pouch');
+  check('13e saved under the typed name, per pouch', f && f.perUnit?.kcal === 120 && f.perUnit?.ml === 128, JSON.stringify(f));
+  await api('POST', '/_label', { noName: false });
+});
+
 await step('14 camera unavailable', async () => {
   await p.goto(B + '/foods'); await w(600); await p.getByRole('button', { name: 'Scan a package' }).click(); await w(500);
   check('14 camera does not start by itself', await p.getByRole('button', { name: 'Scan with the camera' }).count() === 1);

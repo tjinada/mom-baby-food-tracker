@@ -41,6 +41,8 @@ export interface FoodFormProps {
   /** Prefill for a new food, e.g. from an unmatched meal line. */
   initial?: {
     name?: string;
+    /** The source had no product name (a label photo without the front of the package): the form asks for it. */
+    nameMissing?: boolean;
     alias?: string;
     qty?: number;
     unit?: Unit;
@@ -203,7 +205,7 @@ export function FoodForm({ food, initial, onSaved, onCancel }: FoodFormProps) {
   return (
     <div className="flex flex-col gap-4">
       {isNew && initial?.checkNote && <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900">{initial.checkNote}</p>}
-      <Field label="Name">
+      <Field label="Name" hint={isNew && initial?.nameMissing && !name.trim() ? 'The product name was not in the photo. Type it the way you would look for it later.' : undefined}>
         <input data-autofocus={isNew && !initial?.name ? true : undefined} className="input" value={name} onChange={(e) => onName(e.target.value)} placeholder="e.g. Gerber barley cereal" autoComplete="off" />
       </Field>
 
