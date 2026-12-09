@@ -22,10 +22,10 @@ The work is in five local commits grouped by phase. The screens were written tog
 
 | Check | Result |
 | --- | --- |
-| `pnpm --filter @mbft/shared test` | 69 of 69 pass (37 new engine tests) |
+| `pnpm --filter @mbft/shared test` | 77 of 77 pass (45 engine tests) |
 | `pnpm --filter @mbft/shared build`, `pnpm --filter @mbft/frontend build` | pass |
 | `tsc --noEmit` for frontend and backend | pass |
-| `e2e/flows.mjs` (acceptance checks, mock API) | 116 of 116 pass, no console errors |
+| `e2e/flows.mjs` (acceptance checks, mock API) | 122 of 122 pass, no console errors |
 | `e2e/audit.mjs` (24 screens and sheets; dark at 320/375/390/430, light at 320/390) | 0 contrast failures (WCAG AA), 0 horizontal overflow, 0 touch targets under 44 px after one fix. The script also reports "unlabeled" inputs inside the closed Advanced section of the food form; these are false positives (the labels exist but are hidden with the section). |
 | `packages/backend/test/api.test.ts` | **not run** (needs MongoDB) |
 
@@ -92,7 +92,9 @@ Priorities are the phase order from the brief (phase 1 = P0, phases 2 and 3 = P1
 
 **12 Lookup and import.** One search box in Foods. With no local match it offers USDA (the words carry over), scan, or add by hand. A USDA result opens a read-only preview (`GET /foods/usda/:fdcId`, new); the food is created only by "Import this food". Lookup failures show the reason and a retry. Tests: flows "12+13".
 
-**13 Food creation.** `components/FoodForm.tsx`: name, type, and calories as printed ("70 kcal per 1 pouch, 113 g"). The per-100 g value and the unit weight are shown live and stored at full precision, with the label kept in `Food.label`. A spoon or count unit must have its weight; a liquid given per volume is kept per 100 ml. Everything else is under Advanced. Tests: flows "12+13".
+**13 Food creation.** `components/FoodForm.tsx`: name, type, and calories as printed ("70 kcal per 1 pouch, 113 g"). The per-100 g value and the unit weight are shown live and stored at full precision, with the label kept in `Food.label`. A liquid given per volume is kept per 100 ml. Everything else is under Advanced. Tests: flows "12+13".
+
+**13, added 2026-12-09: calories per pouch or container.** Many pouches print "120 kcal per 1 pouch (128 mL)" and no weight. The form now accepts that as printed. The food stores `perUnit` (kcal for one pouch, and its ml when given) with `noWeightBasis: true`; `kcalPer100g` is stored as 0 and is never used for such a food. One pouch or a fraction of it is exact. Spoons and ml are worked out as a share of the pouch volume when it is known. An amount in grams stays unknown and the meal screen asks for the pouch weight; once it is given, grams work and the pouch total does not change. A shortened name ("veggie beef bolognese" for "Veggie beef bolognese pouch") now matches when every written word is in the name and no other food fits equally well; when two fit, the line asks. Files: `shared/src/calories.ts`, `types.ts`, `components/FoodForm.tsx`, `pages/FoodsPage.tsx`, `pages/LogMealPage.tsx`, backend food and entry models and the food route. Tests: engine "calories per pouch or container", flows "13b". Limit: a scanned product still arrives with the database's per-100 g figure; the parent switches to "From the label" to type the pouch value.
 
 **14 Camera states.** `components/BarcodeScanner.tsx`: the camera starts only on tap; unsupported, permission denied, failed to start, no barcode in photo, product not found and lookup error each have their own message and a way forward. Limit: only the "could not start" and "not found" paths ran in the test browser; permission-denied and a real scan need a phone.
 

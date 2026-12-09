@@ -217,14 +217,34 @@ await step('12+13 food lookup and creation', async () => {
   check('13 the search words prefill the name', (await p.getByLabel('Name', { exact: true }).inputValue()) === 'failword');
   await p.getByLabel('Name', { exact: true }).fill('Oat pouch');
   await p.getByLabel('Calories', { exact: true }).fill('70'); await p.getByLabel('Unit').selectOption('pouch'); await w(200);
-  check('13 a count unit asks for its weight instead of guessing', await has('weighs in grams'));
-  await p.getByRole('button', { name: 'Add food', exact: true }).last().click(); await w(400);
-  check('13 cannot save without the weight', (await dump()).foods.length === before + 1);
-  await p.getByLabel(/That amount weighs/).fill('113'); await w(300);
+  check('13 no weight on the label: calories are kept per pouch, nothing invented', await has('= 70 kcal per pouch') && await has('will ask you for the weight rather than guess'));
+  await p.getByLabel(/Weighs \(g\)/).fill('113'); await w(300);
   check('13 conversion is shown live', await has('= 61.9 kcal per 100 g, and 1 pouch = 113 g'));
   await p.getByRole('dialog').getByRole('button', { name: 'Add food', exact: true }).click(); await w(800);
   const f = (await dump()).foods.find(x => x.name === 'Oat pouch');
   check('13 stored at full precision with its label', f && Math.abs(f.kcalPer100g - 7000 / 113) < 1e-9 && f.gramsPer.pouch === 113 && f.label?.kcal === 70 && f.allergensReviewed === false, JSON.stringify(f));
+});
+
+await step('13b calories per pouch with no weight', async () => {
+  await fresh(); await p.goto(B + '/foods'); await w(600);
+  await p.getByRole('button', { name: 'Add food' }).click(); await w(500);
+  await p.getByLabel('Name', { exact: true }).fill('Veggie beef bolognese pouch');
+  await p.getByLabel('Calories', { exact: true }).fill('120'); await p.getByLabel('Unit').selectOption('pouch'); await p.getByLabel(/Holds \(ml\)/).fill('128'); await w(300);
+  check('13b label line reads back as printed', await has('= 120 kcal per pouch, 128 ml each'));
+  await p.getByRole('dialog').getByRole('button', { name: 'Add food', exact: true }).click(); await w(800);
+  const f = (await dump()).foods.find(x => x.name === 'Veggie beef bolognese pouch');
+  check('13b stored per pouch with no weight basis', f && f.noWeightBasis === true && f.perUnit.kcal === 120 && f.perUnit.ml === 128 && f.perUnit.unit === 'pouch' && !f.gramsPer.pouch, JSON.stringify(f));
+  check('13b list shows kcal per pouch, not 0 per 100 g', await has('120 kcal / pouch') && !/Veggie beef bolognese pouch 0 kcal/.test(await body()));
+  await p.goto(B + '/log/meal?who=baby'); await w(500);
+  await p.fill('textarea', '1 pouch veggie beef bolognese'); await w(700);
+  await p.getByRole('radiogroup', { name: /bowl|eaten/i }).getByRole('radio', { name: 'Half' }).click(); await w(300);
+  check('13b half a pouch = 60 kcal', /60 kcal/.test(await p.locator('button.btn-primary').last().innerText()), await p.locator('button.btn-primary').last().innerText());
+  await p.getByText('How calculated').click(); await w(200);
+  check('13b explained from the label', await has('120 kcal per pouch (from the label)'));
+  await p.fill('textarea', '4 tbsp veggie beef bolognese'); await w(700);
+  check('13b 4 tbsp is a share of the 128 ml pouch = 28 kcal at half', /28 kcal/.test(await p.locator('button.btn-primary').last().innerText()), await p.locator('button.btn-primary').last().innerText());
+  await p.fill('textarea', '50 g veggie beef bolognese'); await w(700);
+  check('13b grams are unknown and ask for the pouch weight', await has('Tap to set how much 1 pouch weighs') && (await p.locator('button.btn-primary').last().innerText()) === 'Save with unknown calories', (await body()).slice(200, 600));
 });
 
 await step('14 camera unavailable', async () => {

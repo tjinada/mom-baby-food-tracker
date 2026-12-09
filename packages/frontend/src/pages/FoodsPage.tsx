@@ -259,7 +259,9 @@ function FoodRow({ food: f, onOpen, onFavorite }: { food: Food; onOpen: () => vo
         <span className="min-w-0 flex-1">
           <span className="block break-words text-[15px] font-semibold leading-snug">{f.name}</span>
           <span className="num block text-[13px] text-slate-600">
-            {num(f.kcalPer100g)} kcal / 100 g{perTbsp !== undefined ? ` · ${Math.round(perTbsp)} kcal / tbsp` : ''}
+            {f.noWeightBasis && f.perUnit
+              ? `${num(f.perUnit.kcal)} kcal / ${unitLabel(f.perUnit.unit)}${f.perUnit.ml ? ` · ${num(f.perUnit.ml)} ml` : ''}`
+              : `${num(f.kcalPer100g)} kcal / 100 g${perTbsp !== undefined ? ` · ${Math.round(perTbsp)} kcal / tbsp` : ''}`}
           </span>
           <span className="mt-1 flex flex-wrap items-center gap-1">
             {category === 'formula' && <Badge tone="info">{prep === 'powder' ? 'Formula powder' : 'Prepared formula'}</Badge>}

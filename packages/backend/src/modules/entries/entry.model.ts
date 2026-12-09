@@ -21,7 +21,7 @@ const ItemSchema = new Schema(
     // The numbers the calories were worked out from, frozen at logging time
     basis: {
       type: new Schema(
-        { kcalPer100g: Number, gramsPerUnit: Number, gramsSource: { type: String, enum: ['weight', 'portion', 'measured_density', 'density'] }, density: Number },
+        { kcalPer100g: Number, gramsPerUnit: Number, gramsSource: { type: String, enum: ['weight', 'portion', 'measured_density', 'density', 'per_unit', 'per_unit_volume'] }, density: Number, kcalPerUnit: Number, perUnit: { type: new Schema({ unit: String, kcal: Number, ml: Number }, { _id: false }) } },
         { _id: false }
       ),
     },

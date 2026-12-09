@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_FOODS } from './builtinFoods.js';
 import { parseMealText } from './parser.js';
-import { ageText, explainKcal, formulaIntent, gramsFor, kcalFor, resolveLines } from './calories.js';
+import { ageText, explainKcal, formulaIntent, gramsFor, kcalFor, resolveLines, weightPromptUnit } from './calories.js';
 import { computeEntry, entryStatus, type EntryBody } from './engine.js';
 import { classifyExposures, rangeStats, summarizeDay, summarizeRange, weightChanges } from './summary.js';
 import type { Entry, Food } from './types.js';
@@ -247,5 +247,62 @@ describe('ageText', () => {
     ['2026-01-31', '2026-03-01', '1 month, 1 day'],
   ])('%s at %s', (born, at, text) => {
     expect(ageText(born, new Date(at + 'T12:00:00'))).toBe(text);
+  });
+});
+
+describe('calories per pouch or container, with no weight on the label', () => {
+  // "120 kcal per 1 pouch (128 mL)": no grams anywhere on the package
+  const pouch = { _id: 'p', name: 'Veggie beef pouch', aliases: [], source: 'custom', kcalPer100g: 0, noWeightBasis: true, gramsPer: {}, allergens: ['wheat', 'gluten'], perUnit: { unit: 'pouch', kcal: 120, ml: 128 } } as Food;
+  it('one pouch is exactly the label value, and half a pouch is half', () => {
+    expect(kcalFor(pouch, 1, 'pouch').kcal).toBe(120);
+    expect(kcalFor(pouch, 0.5, 'pouch').kcal).toBe(60);
+    const r = computeEntry(meal({ items: [{ foodId: 'p', foodName: pouch.name, qty: 1, unit: 'pouch' }], groups: [{ kind: 'bowl', fraction: 0.5 }] }), [pouch]);
+    expect(r.problems).toEqual([]);
+    expect(r.entry.totalKcal).toBe(60);
+    expect(r.entry.kcalStatus).toBe('complete');
+    expect(r.entry.items[0].grams).toBeUndefined();
+  });
+  it('spoons and ml are a share of the pouch volume', () => {
+    expect(kcalFor(pouch, 64, 'ml').kcal).toBeCloseTo(60, 9);
+    expect(kcalFor(pouch, 2, 'tbsp').kcal).toBeCloseTo((120 * 2 * 14.787) / 128, 9);
+  });
+  it('grams stay unknown: the stored 0 per 100 g is never used and no weight is invented', () => {
+    expect(kcalFor(pouch, 50, 'g').kcal).toBeUndefined();
+    expect(weightPromptUnit(pouch, 'g')).toBe('pouch');
+    const r = computeEntry(meal({ items: [{ foodId: 'p', foodName: pouch.name, qty: 50, unit: 'g' }], acknowledgeUnknown: true }), [pouch]);
+    expect(r.entry.kcalStatus).toBe('unknown');
+  });
+  it('without a volume, only the pouch itself can be logged', () => {
+    const noMl = { ...pouch, perUnit: { unit: 'pouch', kcal: 120 } } as Food;
+    expect(kcalFor(noMl, 1, 'pouch').kcal).toBe(120);
+    expect(kcalFor(noMl, 2, 'tbsp').kcal).toBeUndefined();
+  });
+  it('once the pouch is weighed, grams work too and the pouch total does not change', () => {
+    const weighed = { ...pouch, gramsPer: { pouch: 125 } } as Food;
+    expect(kcalFor(weighed, 1, 'pouch').kcal).toBeCloseTo(120, 9);
+    expect(kcalFor(weighed, 50, 'g').kcal).toBeCloseTo(48, 9);
+  });
+  it('a label per 2 tbsp with no weight converts between volume units only', () => {
+    const pb = { ...pouch, perUnit: { unit: 'tbsp', kcal: 95 } } as Food;
+    expect(kcalFor(pb, 2, 'tbsp').kcal).toBe(190);
+    expect(kcalFor(pb, 3, 'tsp').kcal).toBeCloseTo((95 * 3 * 4.929) / 14.787, 9);
+    expect(kcalFor(pb, 10, 'g').kcal).toBeUndefined();
+  });
+  it('explains itself and keeps the logged value when the food changes later', () => {
+    const first = computeEntry(meal({ items: [{ foodId: 'p', foodName: pouch.name, qty: 4, unit: 'tbsp' }] }), [pouch]);
+    const it0 = first.entry.items[0];
+    const steps = explainKcal(it0.basis!, 4, 'tbsp').steps.join(' | ');
+    expect(steps).toContain('ml per pouch');
+    expect(steps).toContain('120 kcal per pouch');
+    const later = computeEntry(meal({ items: [{ foodId: 'p', foodName: pouch.name, qty: 4, unit: 'tbsp' }], notes: 'x' }), [{ ...pouch, perUnit: { unit: 'pouch', kcal: 200, ml: 128 } } as Food], asEntry(first));
+    expect(later.entry.totalKcal).toBeCloseTo(first.entry.totalKcal, 9);
+  });
+  it('a shortened name finds the food, but not when it fits two foods equally', () => {
+    const one = [...foods, pouch];
+    expect(resolveLines(parseMealText('1 pouch veggie beef'), one)[0].food?.name).toBe('Veggie beef pouch');
+    const two = [...one, { ...pouch, _id: 'q', name: 'Veggie beef barley' } as Food];
+    expect(resolveLines(parseMealText('1 pouch veggie beef pouch'), two)[0].food?._id).toBe('p');
+    const three = [...foods, { ...pouch, name: 'Veggie beef bolognese pouch' } as Food, { ...pouch, _id: 'q', name: 'Veggie beef barley pouch' } as Food];
+    expect(resolveLines(parseMealText('1 pouch veggie beef'), three)[0].problem).toBe('no_food');
   });
 });

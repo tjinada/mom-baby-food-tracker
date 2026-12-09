@@ -12,6 +12,7 @@ import {
   guessAllergens,
   type Allergen,
   type Food,
+  type PerUnitBasis,
   type FoodCategory,
   type PrepState,
   type Unit,
@@ -92,6 +93,7 @@ export function FoodForm({ food, initial, onSaved, onCancel }: FoodFormProps) {
   const [lAmount, setLAmount] = useState(String(food?.label?.qty ?? initial?.qty ?? 1));
   const [lUnit, setLUnit] = useState<Unit>(food?.label?.unit ?? initial?.unit ?? (type === 'formula_powder' ? 'scoop' : type === 'solid' ? 'tbsp' : 'ml'));
   const [lGrams, setLGrams] = useState(food?.label?.grams ? String(food.label.grams) : '');
+  const [lMl, setLMl] = useState(food?.label?.ml ? String(food.label.ml) : '');
 
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -101,21 +103,25 @@ export function FoodForm({ food, initial, onSaved, onCancel }: FoodFormProps) {
   const isVolume = !!VOLUME_ML[lUnit];
 
   /** The label turned into per-100 g, or the reason it cannot be yet. Full precision: rounding is for display only. */
-  const fromLabel = useMemo((): { per100?: number; gramsPerUnit?: number; density?: number; note?: string; missing?: string } => {
+  const isCount = COUNT_UNITS.includes(lUnit);
+  const fromLabel = useMemo((): { per100?: number; gramsPerUnit?: number; density?: number; note?: string; missing?: string; perUnit?: PerUnitBasis } => {
     const k = parseAmount(lKcal);
     const amt = parseAmount(lAmount);
     const g = lGrams.trim() ? parseAmount(lGrams) : undefined;
     if (k === undefined || k < 0) return { missing: lKcal.trim() ? 'Calories must be a number, 0 or more.' : undefined };
     if (!(amt !== undefined && amt > 0)) return { missing: 'Enter the amount the calories are for.' };
     if (lGrams.trim() && !(g !== undefined && g > 0)) return { missing: 'The weight must be a number above 0.' };
+    const holds = isCount && lMl.trim() ? parseAmount(lMl) : undefined;
+    if (isCount && lMl.trim() && !(holds !== undefined && holds > 0)) return { missing: 'The volume must be a number above 0.' };
     if (isWeight) return { per100: (k / (lUnit === 'kg' ? amt * 1000 : amt)) * 100 };
     if (g) return { per100: (k / g) * 100, gramsPerUnit: g / amt };
     if (isVolume && liquid) {
       // A liquid given per volume: keep it per 100 ml. Exact whenever it is logged by volume; no weight is invented.
       return { per100: (k / (amt * (VOLUME_ML[lUnit] as number))) * 100, density: 1, note: 'per 100 ml' };
     }
-    return { missing: `Enter how much ${num(amt, 2)} ${unitLabel(lUnit)} weighs in grams. It is printed next to the serving size, and the app never guesses a weight.` };
-  }, [lKcal, lAmount, lUnit, lGrams, isWeight, isVolume, liquid]);
+    // No weight on the label: keep the calories per pouch, jar or spoon exactly as printed. No weight is invented.
+    return { perUnit: { unit: lUnit, kcal: k / amt, ...(holds ? { ml: holds / amt } : {}) } };
+  }, [lKcal, lAmount, lUnit, lGrams, lMl, isWeight, isVolume, isCount, liquid]);
 
   const onName = (v: string) => {
     setName(v);
@@ -133,8 +139,8 @@ export function FoodForm({ food, initial, onSaved, onCancel }: FoodFormProps) {
     let nextGramsPer = { ...gramsPer };
     let nextDensity = density.trim() ? parseAmount(density) : undefined;
     if (mode === 'label') {
-      if (fromLabel.per100 === undefined) return setError(fromLabel.missing ?? 'Enter the calories from the label.');
-      per100 = fromLabel.per100;
+      if (fromLabel.per100 === undefined && !fromLabel.perUnit) return setError(fromLabel.missing ?? 'Enter the calories from the label.');
+      per100 = fromLabel.per100 ?? 0;
       if (fromLabel.gramsPerUnit) nextGramsPer = { ...nextGramsPer, [lUnit]: String(fromLabel.gramsPerUnit) };
       if (fromLabel.density && !nextDensity) nextDensity = fromLabel.density;
     } else {
@@ -165,8 +171,10 @@ export function FoodForm({ food, initial, onSaved, onCancel }: FoodFormProps) {
       estimated: false,
       label:
         mode === 'label'
-          ? { kcal: parseAmount(lKcal) as number, qty: parseAmount(lAmount) as number, unit: lUnit, ...(lGrams.trim() ? { grams: parseAmount(lGrams) as number } : {}) }
+          ? { kcal: parseAmount(lKcal) as number, qty: parseAmount(lAmount) as number, unit: lUnit, ...(lGrams.trim() ? { grams: parseAmount(lGrams) as number } : {}), ...(isCount && lMl.trim() ? { ml: parseAmount(lMl) as number } : {}) }
           : null,
+      perUnit: mode === 'label' && fromLabel.perUnit ? fromLabel.perUnit : null,
+      noWeightBasis: mode === 'label' && !!fromLabel.perUnit,
       notes: notes.trim() || undefined,
       barcode: code || undefined,
       ...(isNew && initial?.barcode ? { source: 'barcode' as const } : {}),
@@ -244,19 +252,37 @@ export function FoodForm({ food, initial, onSaved, onCancel }: FoodFormProps) {
             </label>
           </div>
           {!isWeight && (
-            <label className="flex flex-col gap-1 text-[13px] font-medium text-slate-700">
-              That amount weighs (g){isVolume && liquid ? ', optional' : ''}
-              <input className="input num px-3" inputMode="decimal" value={lGrams} onChange={(e) => setLGrams(e.target.value)} placeholder={COUNT_UNITS.includes(lUnit) ? 'e.g. 113' : 'e.g. 32'} />
-            </label>
+            <div className={cn('grid gap-2', isCount && 'grid-cols-2')}>
+              <label className="flex min-w-0 flex-col gap-1 text-[13px] font-medium text-slate-700">
+                Weighs (g), if printed
+                <input className="input num px-3" inputMode="decimal" value={lGrams} onChange={(e) => setLGrams(e.target.value)} placeholder={isCount ? 'e.g. 113' : 'e.g. 32'} />
+              </label>
+              {isCount && (
+                <label className="flex min-w-0 flex-col gap-1 text-[13px] font-medium text-slate-700">
+                  Holds (ml), if printed
+                  <input className="input num px-3" inputMode="decimal" value={lMl} onChange={(e) => setLMl(e.target.value)} placeholder="e.g. 128" disabled={!!lGrams.trim()} />
+                </label>
+              )}
+            </div>
           )}
-          <p role="status" className={cn('text-[13px]', fromLabel.per100 !== undefined ? 'font-semibold text-slate-900' : 'text-slate-600')}>
+          <p role="status" className={cn('text-[13px]', fromLabel.per100 !== undefined || fromLabel.perUnit ? 'font-semibold text-slate-900' : 'text-slate-600')}>
             {fromLabel.per100 !== undefined
               ? `= ${num(fromLabel.per100)} kcal ${fromLabel.note ?? 'per 100 g'}${fromLabel.gramsPerUnit ? `, and 1 ${unitLabel(lUnit)} = ${num(fromLabel.gramsPerUnit, 2)} g` : ''}`
-              : fromLabel.missing ?? 'Type the numbers from the nutrition label. The conversion appears here.'}
+              : fromLabel.perUnit
+                ? `= ${num(fromLabel.perUnit.kcal)} kcal per ${unitLabel(lUnit)}${fromLabel.perUnit.ml ? `, ${num(fromLabel.perUnit.ml)} ml each` : ''}`
+                : fromLabel.missing ?? 'Type the numbers from the nutrition label. The conversion appears here.'}
           </p>
+          {fromLabel.perUnit && (
+            <p className="hint">
+              {fromLabel.perUnit.ml || isVolume
+                ? `Log it by the ${unitLabel(lUnit)}, or by spoon or ml, which are worked out as a share of that volume.`
+                : `Log it by the ${unitLabel(lUnit)}, for example "1 ${unitLabel(lUnit)}" and then how much was eaten.`}{' '}
+              With no weight on the label, an amount in grams will ask you for the weight rather than guess it.
+            </p>
+          )}
         </fieldset>
       ) : (
-        <Field label="Calories per 100 g" hint={liquid ? 'For a liquid, per 100 ml is close enough only if you also set its density under Advanced.' : undefined}>
+        <Field label="Calories per 100 g" hint={liquid ? 'For a liquid, per 100 ml is close enough only if you also set its density under Advanced.' : 'If the package gives calories per pouch, jar or serving, use "From the label" and type it as printed.'}>
           <input className="input num" inputMode="decimal" value={kcal100} onChange={(e) => setKcal100(e.target.value)} />
         </Field>
       )}

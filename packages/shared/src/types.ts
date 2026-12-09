@@ -74,6 +74,17 @@ export interface LabelBasis {
   unit: Unit;
   /** Weight of that amount in grams, when the label gives it. */
   grams?: number;
+  /** Volume of that amount in ml, when the label gives it for a pouch, jar or other container. */
+  ml?: number;
+}
+
+/** Calories for one of a unit, for a label that says "120 kcal per 1 pouch (128 mL)" and gives no weight. */
+export interface PerUnitBasis {
+  unit: Unit;
+  /** Calories in one of the unit. */
+  kcal: number;
+  /** Millilitres one of the unit holds, when known. Lets spoons and ml be worked out as a share of it. */
+  ml?: number;
 }
 
 export interface Food {
@@ -102,6 +113,10 @@ export interface Food {
   favorite?: boolean;
   /** The label values the calories were entered from, kept for display. */
   label?: LabelBasis;
+  /** Calories per pouch, jar, piece and so on, used when the label gives no weight. */
+  perUnit?: PerUnitBasis;
+  /** True when kcalPer100g is not known (it is stored as 0 and must not be used): only perUnit says what this food has. */
+  noWeightBasis?: boolean;
   notes?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -113,7 +128,7 @@ export type Who = 'baby' | 'mom';
 export type EntryKind = 'meal' | 'nursing';
 
 /** Where the gram weight of an amount came from. */
-export type GramsSource = 'weight' | 'portion' | 'measured_density' | 'density';
+export type GramsSource = 'weight' | 'portion' | 'measured_density' | 'density' | 'per_unit' | 'per_unit_volume';
 
 /** The numbers a line's calories were worked out from, frozen when the meal was logged. */
 export interface KcalBasis {
@@ -123,6 +138,10 @@ export interface KcalBasis {
   gramsSource: GramsSource;
   /** Density in g/ml, when one was used. */
   density?: number;
+  /** Set when the calories came straight from a per-unit label value and no weight was involved (gramsSource per_unit or per_unit_volume). */
+  kcalPerUnit?: number;
+  /** The label value behind kcalPerUnit, for the explanation. */
+  perUnit?: PerUnitBasis;
 }
 
 export interface EntryItem {
@@ -339,7 +358,7 @@ export interface ParsedLine {
 }
 
 export interface ResolvedLine extends ParsedLine {
-  food?: Pick<Food, '_id' | 'name' | 'kcalPer100g' | 'density' | 'gramsPer' | 'allergens' | 'category' | 'prep' | 'estimated'> & { source?: FoodSource };
+  food?: Pick<Food, '_id' | 'name' | 'kcalPer100g' | 'density' | 'gramsPer' | 'allergens' | 'category' | 'prep' | 'estimated' | 'perUnit' | 'noWeightBasis'> & { source?: FoodSource };
   matchScore: number;
   grams?: number;
   kcal?: number;

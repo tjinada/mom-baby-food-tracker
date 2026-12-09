@@ -7,10 +7,11 @@ import {
   COUNT_UNITS,
   computeEntry,
   explainKcal,
+  weightPromptUnit,
   foodCategory,
   foodPrep,
   formulaIntent,
-  gramsDetail,
+  kcalFor,
   guessAllergens,
   matchScore,
   parseMealText,
@@ -737,7 +738,7 @@ function BabyRow({ l, hasBowl, onOpen, onPrep }: { l: LineView; hasBowl: boolean
     );
   }
   const status =
-    l.manualKcal !== undefined ? undefined : l.problem === 'no_food' ? 'Not in your foods. Tap to match or add it.' : l.problem === 'unit_unknown' ? `Tap to set how much 1 ${unitLabel(l.unit)} weighs` : undefined;
+    l.manualKcal !== undefined ? undefined : l.problem === 'no_food' ? 'Not in your foods. Tap to match or add it.' : l.problem === 'unit_unknown' ? `Tap to set how much 1 ${unitLabel(l.food ? weightPromptUnit(l.food, l.unit) : l.unit)} weighs` : undefined;
   return (
     <button type="button" onClick={onOpen} className="flex min-h-[56px] w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-slate-100">
       <span className="min-w-0 flex-1">
@@ -836,7 +837,7 @@ function LineSheet({
         </div>
       ) : (
         <div className="flex flex-col gap-4">
-          {line.food && line.problem === 'unit_unknown' && <UnitWeight food={line.food} unit={line.unit} onSaved={onClose} />}
+          {line.food && line.problem === 'unit_unknown' && <UnitWeight food={line.food} unit={weightPromptUnit(line.food, line.unit)} onSaved={onClose} />}
           {canSeparate && (
             <div className="flex flex-col gap-1.5">
               <span className="label">Where did this go?</span>
@@ -864,7 +865,7 @@ function LineSheet({
                     {f.name}
                     {line.food?._id === f._id && <Check className="ml-1 inline h-4 w-4 text-primary-700" aria-label="current match" />}
                   </span>
-                  <span className="num shrink-0 text-[13px] text-slate-600">{Math.round(f.kcalPer100g)} kcal/100 g</span>
+                  <span className="num shrink-0 text-[13px] text-slate-600">{f.noWeightBasis && f.perUnit ? `${Math.round(f.perUnit.kcal)} kcal/${unitLabel(f.perUnit.unit)}` : `${Math.round(f.kcalPer100g)} kcal/100 g`}</span>
                 </button>
               </li>
             ))}
@@ -992,17 +993,17 @@ function AddIngredientSheet({ open, foods, onClose, onAdd }: { open: boolean; fo
   const units = useMemo<Unit[]>(() => {
     if (!food) return [];
     const base: Unit[] = ['tbsp', 'tsp', 'g', 'ml', 'oz', 'cup'];
-    return [...base, ...COUNT_UNITS].filter((u) => gramsDetail(food, 1, u));
+    return [...base, ...COUNT_UNITS].filter((u) => kcalFor(food, 1, u).kcal !== undefined);
   }, [food]);
   const amount = parseAmount(qty);
   const pick = (f: Food) => {
     setFood(f);
     const liquid = foodCategory(f) !== 'solid' && foodPrep(f) !== 'powder';
-    const us = (['tbsp', 'tsp', 'g', 'ml', 'oz', 'cup', ...COUNT_UNITS] as Unit[]).filter((u) => gramsDetail(f, 1, u));
-    setUnit(liquid && us.includes('ml') ? 'ml' : us.includes('tbsp') ? 'tbsp' : (us[0] ?? 'g'));
+    const us = (['tbsp', 'tsp', 'g', 'ml', 'oz', 'cup', ...COUNT_UNITS] as Unit[]).filter((u) => kcalFor(f, 1, u).kcal !== undefined);
+    setUnit(f.noWeightBasis && f.perUnit ? f.perUnit.unit : liquid && us.includes('ml') ? 'ml' : us.includes('tbsp') ? 'tbsp' : (us[0] ?? 'g'));
     setQty(liquid ? '30' : '1');
   };
-  const cals = food && amount !== undefined ? gramsDetail(food, amount, unit) : undefined;
+  const cals = food && amount !== undefined ? kcalFor(food, amount, unit) : undefined;
   return (
     <Sheet open={open} onClose={onClose} title={food ? food.name : 'Add an ingredient'}>
       {!food ? (
@@ -1017,7 +1018,7 @@ function AddIngredientSheet({ open, foods, onClose, onAdd }: { open: boolean; fo
               <li key={f._id}>
                 <button type="button" onClick={() => pick(f)} className="flex min-h-[48px] w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-slate-100">
                   <span className="text-[15px]">{f.name}</span>
-                  <span className="num shrink-0 text-[13px] text-slate-600">{f.gramsPer?.tbsp ? `${Math.round((f.kcalPer100g * f.gramsPer.tbsp) / 100)} kcal/tbsp` : `${Math.round(f.kcalPer100g)} kcal/100 g`}</span>
+                  <span className="num shrink-0 text-[13px] text-slate-600">{f.noWeightBasis && f.perUnit ? `${Math.round(f.perUnit.kcal)} kcal/${unitLabel(f.perUnit.unit)}` : f.gramsPer?.tbsp ? `${Math.round((f.kcalPer100g * f.gramsPer.tbsp) / 100)} kcal/tbsp` : `${Math.round(f.kcalPer100g)} kcal/100 g`}</span>
                 </button>
               </li>
             ))}
@@ -1039,7 +1040,7 @@ function AddIngredientSheet({ open, foods, onClose, onAdd }: { open: boolean; fo
             </Field>
           </div>
           <p className="num text-sm text-slate-700" aria-live="polite">
-            {cals ? `${kcal((cals.grams * food.kcalPer100g) / 100)} kcal for the whole amount` : 'Enter an amount'}
+            {cals?.kcal !== undefined ? `${kcal(cals.kcal)} kcal for the whole amount` : 'Enter an amount'}
           </p>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" className="btn-secondary" onClick={() => setFood(undefined)}>

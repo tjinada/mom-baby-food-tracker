@@ -1,7 +1,7 @@
 import type { Allergen, Food, FoodCategory, GramsSource, KcalBasis, ParsedLine, PrepState, ResolvedLine, Unit } from './types.js';
 import { VOLUME_ML } from './types.js';
 
-type CalorieFood = Pick<Food, 'kcalPer100g' | 'density' | 'gramsPer'>;
+type CalorieFood = Pick<Food, 'kcalPer100g' | 'density' | 'gramsPer'> & Partial<Pick<Food, 'perUnit' | 'noWeightBasis'>>;
 
 export interface GramsDetail {
   grams: number;
@@ -41,19 +41,52 @@ export function gramsFor(food: CalorieFood, qty: number, unit: Unit): number | u
   return gramsDetail(food, qty, unit)?.grams;
 }
 
+/**
+ * The food with a per-100 g value that can be trusted, or undefined when it has none.
+ * A food entered as "120 kcal per pouch" with no weight has no per-100 g value until the pouch is weighed.
+ */
+function withWeightBasis<F extends CalorieFood>(food: F): F | undefined {
+  if (!food.noWeightBasis) return food;
+  const pu = food.perUnit;
+  const w = pu ? food.gramsPer?.[pu.unit] : undefined;
+  return pu && w !== undefined && w > 0 ? { ...food, kcalPer100g: (pu.kcal / w) * 100 } : undefined;
+}
+
+/** The unit whose weight would let this amount be converted: the label's own unit while the food has no weight at all. */
+export function weightPromptUnit(food: CalorieFood, unit: Unit): Unit {
+  const pu = food.perUnit;
+  if (food.noWeightBasis && pu && !((food.gramsPer?.[pu.unit] ?? 0) > 0)) return pu.unit;
+  return unit === 'g' || unit === 'kg' ? (pu?.unit ?? unit) : unit;
+}
+
 /** Calories for an amount of a food, at full precision. Round only when showing a number. */
 export function kcalFor(food: CalorieFood, qty: number, unit: Unit): { grams?: number; kcal?: number; basis?: KcalBasis } {
-  const d = gramsDetail(food, qty, unit);
-  if (!d) return {};
-  return {
-    grams: d.grams,
-    kcal: (d.grams * food.kcalPer100g) / 100,
-    basis: { kcalPer100g: food.kcalPer100g, gramsPerUnit: d.gramsPerUnit, gramsSource: d.source, ...(d.density !== undefined ? { density: d.density } : {}) },
-  };
+  const weighed = withWeightBasis(food);
+  const d = weighed ? gramsDetail(weighed, qty, unit) : undefined;
+  if (weighed && d) {
+    return {
+      grams: d.grams,
+      kcal: (d.grams * weighed.kcalPer100g) / 100,
+      basis: { kcalPer100g: weighed.kcalPer100g, gramsPerUnit: d.gramsPerUnit, gramsSource: d.source, ...(d.density !== undefined ? { density: d.density } : {}) },
+    };
+  }
+  // No weight to go on: use the label's "kcal per pouch" directly, or a share of the pouch by volume
+  const pu = food.perUnit;
+  if (pu && pu.kcal >= 0) {
+    if (unit === pu.unit) return { kcal: qty * pu.kcal, basis: { kcalPer100g: 0, gramsPerUnit: 0, gramsSource: 'per_unit', kcalPerUnit: pu.kcal, perUnit: pu } };
+    const ml = VOLUME_ML[unit];
+    const holds = pu.ml ?? VOLUME_ML[pu.unit];
+    if (ml !== undefined && holds !== undefined && holds > 0) {
+      const per = (pu.kcal * ml) / holds;
+      return { kcal: qty * per, basis: { kcalPer100g: 0, gramsPerUnit: 0, gramsSource: 'per_unit_volume', kcalPerUnit: per, perUnit: { ...pu, ml: holds } } };
+    }
+  }
+  return {};
 }
 
 /** Calories from a frozen basis (a logged item), so an old meal explains itself with the numbers used then. */
-export function kcalFromBasis(basis: KcalBasis, qty: number): { grams: number; kcal: number } {
+export function kcalFromBasis(basis: KcalBasis, qty: number): { grams?: number; kcal: number } {
+  if (basis.kcalPerUnit !== undefined) return { kcal: qty * basis.kcalPerUnit };
   const grams = qty * basis.gramsPerUnit;
   return { grams, kcal: (grams * basis.kcalPer100g) / 100 };
 }
@@ -62,15 +95,29 @@ export interface KcalExplanation {
   /** Short steps in reading order, e.g. ["120 ml × 1.03 g/ml = 123.6 g", "123.6 g × 70 kcal per 100 g = 86.5 kcal"]. */
   steps: string[];
   kcal: number;
-  grams: number;
+  /** Undefined when the calories came from a per-unit label value and no weight was involved. */
+  grams?: number;
 }
 
 const n = (x: number, places = 2) => String(Math.round(x * 10 ** places) / 10 ** places);
 
 /** Plain steps showing how an amount became calories. `fraction` adds the share eaten as a last step. */
 export function explainKcal(basis: KcalBasis, qty: number, unit: Unit, fraction?: number): KcalExplanation {
-  const { grams, kcal } = kcalFromBasis(basis, qty);
+  const { grams: g0, kcal } = kcalFromBasis(basis, qty);
   const steps: string[] = [];
+  if (basis.kcalPerUnit !== undefined) {
+    const pu = basis.perUnit;
+    if (basis.gramsSource === 'per_unit_volume' && pu?.ml) {
+      const ml = qty * (VOLUME_ML[unit] ?? 1);
+      if (unit !== 'ml') steps.push(`${n(qty)} ${unit} = ${n(ml, 1)} ml`);
+      steps.push(`${n(ml, 1)} ml ÷ ${n(pu.ml, 1)} ml per ${pu.unit} × ${n(pu.kcal, 1)} kcal per ${pu.unit} (from the label) = ${n(kcal, 1)} kcal`);
+    } else {
+      steps.push(`${n(qty)} ${unit} × ${n(basis.kcalPerUnit, 1)} kcal per ${unit} (from the label) = ${n(kcal, 1)} kcal`);
+    }
+    if (fraction !== undefined && fraction !== 1) steps.push(`${n(kcal, 1)} kcal × ${n(fraction * 100, 0)}% eaten = ${n(kcal * fraction, 1)} kcal`);
+    return { steps, kcal };
+  }
+  const grams = g0 as number;
   if (basis.gramsSource === 'weight') {
     if (unit === 'kg') steps.push(`${n(qty)} kg = ${n(grams, 1)} g`);
   } else if (basis.gramsSource === 'portion') {
@@ -179,6 +226,9 @@ export function matchScore(text: string, candidate: string): number {
   if (common === 0) return 0;
   // All candidate words appear in the text ("banana puree" in "organic banana puree")
   if (common === bSet.size) return 0.75 + 0.2 * (common / aSet.size);
+  // Everything written is in the name and it is at least two words ("veggie beef bolognese" for
+  // "Veggie beef bolognese pouch"): a usable match, ranked below the cases above
+  if (common === aSet.size && aSet.size >= 2) return 0.5 + 0.2 * (common / bSet.size);
   return 0.6 * (common / Math.max(aSet.size, bSet.size));
 }
 
@@ -196,16 +246,21 @@ export interface MatchableFood extends CalorieFood {
 export function bestFoodMatch<F extends MatchableFood>(text: string, foods: F[]): { food?: F; score: number } {
   let best: F | undefined;
   let bestScore = 0;
+  let rivals = 0;
   for (const f of foods) {
     for (const n of [f.name, ...(f.aliases ?? [])]) {
       const s = matchScore(text, n);
+      if (s === bestScore && best && f !== best) rivals++;
       // Prefer shorter names on ties (more generic)
       if (s > bestScore || (s === bestScore && best && n.length < best.name.length)) {
+        if (s > bestScore) rivals = 0;
         bestScore = s;
         best = f;
       }
     }
   }
+  // A shortened name that fits two foods equally well is not guessed: the line asks instead
+  if (bestScore < 0.75 && rivals > 0) return { score: bestScore };
   return bestScore >= 0.5 ? { food: best, score: bestScore } : { score: bestScore };
 }
 
@@ -242,6 +297,8 @@ export function resolveLines<F extends MatchableFood>(
         kcalPer100g: food.kcalPer100g,
         density: food.density,
         gramsPer: food.gramsPer,
+        ...(food.perUnit ? { perUnit: food.perUnit } : {}),
+        ...(food.noWeightBasis ? { noWeightBasis: true } : {}),
         allergens: food.allergens,
         category: foodCategory(food),
         prep: foodPrep(food),

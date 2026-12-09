@@ -69,7 +69,7 @@ export interface EntryResult {
 }
 
 type FoodLike = Pick<Food, '_id' | 'name' | 'kcalPer100g' | 'density' | 'gramsPer' | 'allergens'> &
-  Partial<Pick<Food, 'category' | 'prep' | 'estimated' | 'source'>>;
+  Partial<Pick<Food, 'category' | 'prep' | 'estimated' | 'source' | 'perUnit' | 'noWeightBasis'>>;
 
 const EMPTY_BY = (): Record<FoodCategory, number> => ({ breast_milk: 0, formula: 0, solid: 0 });
 

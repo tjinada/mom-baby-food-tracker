@@ -17,7 +17,9 @@ const FoodSchema = new Schema<Omit<Food, '_id'>>(
     prep: { type: String, enum: ['prepared', 'powder'] },
     estimated: { type: Boolean },
     favorite: { type: Boolean },
-    label: { type: new Schema({ kcal: Number, qty: Number, unit: String, grams: Number }, { _id: false }) },
+    label: { type: new Schema({ kcal: Number, qty: Number, unit: String, grams: Number, ml: Number }, { _id: false }) },
+    perUnit: { type: new Schema({ unit: String, kcal: Number, ml: Number }, { _id: false }) },
+    noWeightBasis: { type: Boolean },
     notes: { type: String },
   },
   { versionKey: false, timestamps: true, minimize: false }
