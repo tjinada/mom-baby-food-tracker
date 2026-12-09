@@ -52,12 +52,19 @@ export function Layout() {
               key={to}
               to={to}
               end={end}
+              aria-label={label}
               className={({ isActive }) =>
-                `flex flex-col items-center justify-center gap-1 text-[11px] font-medium ${isActive ? 'text-primary-600' : 'text-slate-600'}`
+                `flex flex-col items-center justify-center gap-0.5 text-[11px] ${isActive ? 'font-bold text-primary-700' : 'font-medium text-slate-500'}`
               }
             >
-              <Icon className="h-[22px] w-[22px]" />
-              {label}
+              {({ isActive }) => (
+                <>
+                  <span className={`flex h-8 w-14 items-center justify-center rounded-full transition-colors ${isActive ? 'bg-primary-100' : ''}`}>
+                    <Icon className="h-[22px] w-[22px]" strokeWidth={isActive ? 2.5 : 2} />
+                  </span>
+                  {label}
+                </>
+              )}
             </NavLink>
           ))}
         </div>
