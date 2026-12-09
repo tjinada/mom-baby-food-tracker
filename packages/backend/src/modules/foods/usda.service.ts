@@ -39,14 +39,40 @@ function energyKcal(nutrients: UsdaNutrient[] = []): number | undefined {
 
 // Note: upstream failures use 503, not 502/504. Cloudflare replaces a 502 from the origin with its own
 // error page, which hides the message from the app.
-async function usdaFetch<T>(path: string, params: Record<string, string>): Promise<T> {
+/**
+ * USDA answers the very same request with 400 (empty body) or 5xx now and then, and 200 a moment later.
+ * So a 400 or 5xx is tried again, up to three attempts in all. A 429 (rate limit) is never retried.
+ */
+export async function usdaFetch<T>(path: string, params: Record<string, string>): Promise<T> {
   const url = new URL(BASE + path);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   url.searchParams.set('api_key', config.usdaApiKey);
-  const res = await fetch(url, { signal: AbortSignal.timeout(12000) });
-  if (res.status === 429) throw new AppError('USDA lookup limit reached. Try again in an hour or add a USDA_API_KEY.', 429);
-  if (!res.ok) throw new AppError(`USDA lookup failed (${res.status})`, 503);
-  return (await res.json()) as T;
+  let last = 'no answer';
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    if (attempt > 1) await new Promise((r) => setTimeout(r, 400 * (attempt - 1)));
+    let res: Response;
+    try {
+      res = await fetch(url, { signal: AbortSignal.timeout(12000) });
+    } catch (e) {
+      last = (e as { name?: string })?.name === 'TimeoutError' ? 'timed out' : 'connection failed';
+      continue;
+    }
+    if (res.status === 429) {
+      throw new AppError(
+        config.usdaApiKey === 'DEMO_KEY'
+          ? 'The shared USDA demo key has hit its hourly limit. Try again in an hour, or add your own free USDA_API_KEY to lift the limit.'
+          : 'USDA lookup limit reached. Try again in an hour.',
+        429
+      );
+    }
+    if (res.ok) return (await res.json()) as T;
+    last = String(res.status);
+    if (res.status === 404) break;
+    if (res.status !== 400 && res.status < 500) break;
+  }
+  console.warn('USDA lookup failed', path, last);
+  if (last === '404') throw new AppError('USDA no longer has this food.', 404);
+  throw new AppError(`USDA did not answer properly after several tries (${last}). This is on their side: try again in a moment, or add the food from its label.`, 503);
 }
 
 export async function searchUsda(query: string): Promise<UsdaSearchHit[]> {
