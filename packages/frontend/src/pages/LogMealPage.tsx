@@ -10,6 +10,7 @@ import {
   weightPromptUnit,
   foodCategory,
   foodPrep,
+  ownFirst,
   formulaIntent,
   kcalFor,
   guessAllergens,
@@ -385,7 +386,7 @@ export function LogMealPage() {
     }
   };
 
-  const formulaFoods = (prepState: 'prepared' | 'powder') => foods.filter((f) => foodCategory(f) === 'formula' && foodPrep(f) === prepState);
+  const formulaFoods = (prepState: 'prepared' | 'powder') => ownFirst(foods.filter((f) => foodCategory(f) === 'formula' && foodPrep(f) === prepState));
   const choosePrep = (line: LineView, prepState: 'prepared' | 'powder') => {
     const options = formulaFoods(prepState);
     if (options.length === 1) return pinFood(line, options[0], false);

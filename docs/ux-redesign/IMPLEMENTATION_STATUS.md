@@ -22,7 +22,7 @@ The work is in five local commits grouped by phase. The screens were written tog
 
 | Check | Result |
 | --- | --- |
-| `pnpm --filter @mbft/shared test` | 84 of 84 pass (50 engine tests) |
+| `pnpm --filter @mbft/shared test` | 88 of 88 pass (50 engine tests) |
 | `pnpm --filter @mbft/shared build`, `pnpm --filter @mbft/frontend build` | pass |
 | `tsc --noEmit` for frontend and backend | pass |
 | `e2e/flows.mjs` (acceptance checks, mock API) | 156 of 156 pass, no console errors |

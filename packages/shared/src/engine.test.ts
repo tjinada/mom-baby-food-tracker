@@ -341,3 +341,27 @@ describe('serving text as printed on Canadian labels', () => {
     expect(parseServingText('Serving size: 2 tbsp (32 g)')).toEqual({ household: { qty: 2, unit: 'tbsp' }, grams: 32 });
   });
 });
+
+describe('own formula before the starter formula', () => {
+  const builtin = BUILTIN_FOODS.map((f, i) => ({ ...f, _id: `b${i}` })) as unknown as Food[];
+  const mixed = { _id: 'm1', name: 'Modilac Rice Infant Formula, mixed', aliases: [], source: 'label', kcalPer100g: 68, density: 1, gramsPer: {}, allergens: ['soy', 'corn'], category: 'formula', prep: 'prepared' } as unknown as Food;
+  const powder = { _id: 'm2', name: 'Modilac Rice Infant Formula', aliases: [], source: 'label', kcalPer100g: 504, gramsPer: {}, allergens: ['soy', 'corn'], category: 'formula', prep: 'powder' } as unknown as Food;
+
+  it('"60 ml formula" uses the family\'s own mixed formula and its allergens, not the starter one', () => {
+    const [l] = resolveLines(parseMealText('60 ml formula'), [...builtin, mixed, powder]);
+    expect(l.food?._id).toBe('m1');
+    expect(l.kcal).toBeCloseTo(40.8, 6);
+    expect(l.allergens).toEqual(['soy', 'corn']);
+  });
+  it('spoons of formula still ask prepared or powder: it is not guessed', () => {
+    const [l] = resolveLines(parseMealText('4 tbsp formula'), [...builtin, mixed, powder]);
+    expect(l.problem).toBe('needs_prep');
+  });
+  it('4 tbsp of the mixed formula is 40 kcal', () => {
+    expect(kcalFor(mixed, 4, 'tbsp').kcal).toBeCloseTo(4 * 14.787 * 0.68, 3);
+  });
+  it('with no own formula the starter one is still used', () => {
+    const [l] = resolveLines(parseMealText('60 ml formula'), builtin);
+    expect(l.food?.name).toBe('Formula, mixed');
+  });
+});

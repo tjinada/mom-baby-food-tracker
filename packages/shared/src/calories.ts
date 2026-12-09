@@ -168,6 +168,15 @@ function prepFromText(text: string): PrepState | undefined {
   return undefined;
 }
 
+/**
+ * The family's own products when there are any, otherwise the starter list.
+ * Once a formula has been added from its tin, the typical-value starter formula (and its allergen tags) no longer competes with it.
+ */
+export function ownFirst<F extends Partial<Pick<Food, 'estimated' | 'source'>>>(foods: F[]): F[] {
+  const own = foods.filter((f) => !isEstimatedFood(f));
+  return own.length ? own : foods;
+}
+
 /** Generic values that are not from the family's own label: starter foods, unless marked otherwise. */
 export function isEstimatedFood(food: Partial<Pick<Food, 'estimated' | 'source'>>): boolean {
   return food.estimated ?? food.source === 'builtin';
@@ -281,7 +290,7 @@ export function resolveLines<F extends MatchableFood>(
       const intent = formulaIntent(line.foodText, line.unit);
       if (intent === 'ask') return { ...line, matchScore: 0, allergens: [], problem: 'needs_prep' as const };
       // A formula line only ever matches a formula food in the state it names
-      const pool = intent ? foods.filter((f) => foodCategory(f) === 'formula' && foodPrep(f) === intent) : foods;
+      const pool = intent ? ownFirst(foods.filter((f) => foodCategory(f) === 'formula' && foodPrep(f) === intent)) : foods;
       const m = bestFoodMatch(line.foodText, pool);
       food = m.food ?? (intent && pool.length === 1 ? pool[0] : undefined);
       score = m.score;
