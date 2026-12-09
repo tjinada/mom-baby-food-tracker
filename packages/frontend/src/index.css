@@ -81,6 +81,9 @@
     --c-surface-DEFAULT: 15 23 42;
   }
   html { -webkit-tap-highlight-color: transparent; }
+  /* iOS Safari gives date inputs a fixed native width and centres the text */
+  input[type='datetime-local'], input[type='date'], input[type='time'] { -webkit-appearance: none; appearance: none; min-width: 0; display: flex; align-items: center; }
+  input::-webkit-date-and-time-value { text-align: left; }
   body { @apply bg-slate-50 text-slate-900 font-sans antialiased; }
 }
 

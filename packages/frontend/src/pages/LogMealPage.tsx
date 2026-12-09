@@ -249,7 +249,7 @@ export function LogMealPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="flex flex-col gap-4">
         <label className="label flex flex-col gap-1.5">
           Time
           <input type="datetime-local" className="input" value={time} onChange={(e) => setTime(e.target.value)} />
