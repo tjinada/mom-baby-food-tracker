@@ -51,7 +51,9 @@ router.post(
   '/',
   validateBody(reactionSchema),
   asyncHandler(async (req, res) => {
-    sendCreated(res, (await ReactionModel.create(req.body)).toObject());
+    // A vomiting reaction starts with its first episode, so the count is right from the first tap
+    const episodes = req.body.types.includes('vomiting') ? [{ time: req.body.time }] : [];
+    sendCreated(res, (await ReactionModel.create({ ...req.body, episodes })).toObject());
   })
 );
 
@@ -63,6 +65,31 @@ router.put(
     // Clearing the notes box must remove the old notes
     const update = notes ? { $set: { ...rest, notes } } : { $set: rest, $unset: { notes: 1 } };
     const r = await ReactionModel.findByIdAndUpdate(req.params.id, update, { new: true }).lean();
+    if (!r) throw NotFoundError('Reaction not found');
+    sendSuccess(res, r);
+  })
+);
+
+// Record one more episode (e.g. another vomit) on a reaction. Time defaults to now.
+router.post(
+  '/:id/episodes',
+  validateBody(z.object({ time: z.string().datetime({ offset: true }).optional(), note: z.string().max(300).optional() })),
+  asyncHandler(async (req, res) => {
+    const episode = { time: req.body.time ? new Date(req.body.time) : new Date(), ...(req.body.note?.trim() ? { note: req.body.note.trim() } : {}) };
+    const r = await ReactionModel.findByIdAndUpdate(
+      req.params.id,
+      { $push: { episodes: { $each: [episode], $sort: { time: 1 } } } },
+      { new: true }
+    ).lean();
+    if (!r) throw NotFoundError('Reaction not found');
+    sendCreated(res, r);
+  })
+);
+
+router.delete(
+  '/:id/episodes/:episodeId',
+  asyncHandler(async (req, res) => {
+    const r = await ReactionModel.findByIdAndUpdate(req.params.id, { $pull: { episodes: { _id: req.params.episodeId } } }, { new: true }).lean();
     if (!r) throw NotFoundError('Reaction not found');
     sendSuccess(res, r);
   })

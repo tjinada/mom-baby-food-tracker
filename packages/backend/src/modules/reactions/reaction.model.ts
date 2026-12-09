@@ -7,6 +7,8 @@ const ReactionSchema = new Schema(
     types: { type: [String], enum: REACTION_TYPES, required: true },
     severity: { type: Number, min: 1, max: 5, required: true },
     notes: { type: String },
+    // Repeated events within one reaction, e.g. each vomit during an hour-long bout
+    episodes: { type: [{ time: { type: Date, required: true }, note: { type: String } }], default: [] },
   },
   { versionKey: false, timestamps: true }
 );

@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, ChevronLeft, ChevronRight, Pencil, Soup, Trash2, Utensils } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, Pencil, Plus, Soup, Trash2, Utensils, X } from 'lucide-react';
 import { REACTION_LABELS, type Entry, type Reaction } from '@mbft/shared';
 import { useDay, useLastDays, useSettings, useWrite } from '@/api/hooks';
 import { addDays, formatDayTitle, formatTime, localDate } from '@/lib/dates';
 import { kcal, qtyText } from '@/lib/format';
 import { KcalRing } from '@/components/KcalRing';
 import { GrowthCard } from '@/components/GrowthCard';
-import { AllergenChips, Spinner } from '@/components/ui';
+import { AllergenChips, Sheet, Spinner } from '@/components/ui';
 import { confirmDialog, toast } from '@/components/feedback';
 
 type Row = { t: number; kind: 'entry'; e: Entry } | { t: number; kind: 'reaction'; r: Reaction };
@@ -211,6 +211,7 @@ function ReactionRow({ r }: { r: Reaction }) {
         </div>
         <div className="mt-0.5 text-xs text-slate-600">{formatTime(r.time)}</div>
         {r.notes && <div className="mt-0.5 text-xs text-slate-600">{r.notes}</div>}
+        {r.types.includes('vomiting') && <VomitEpisodes r={r} />}
         <div className="flex justify-end gap-1">
           <button type="button" aria-label="Edit reaction" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100" onClick={() => navigate(`/log/reaction?id=${r._id}`)}>
             <Pencil className="h-4 w-4" />
@@ -229,5 +230,77 @@ function ReactionRow({ r }: { r: Reaction }) {
         </div>
       </div>
     </li>
+  );
+}
+
+/** Each vomit during a reaction: a count, the list with times and notes, and a big button to add one more. */
+function VomitEpisodes({ r }: { r: Reaction }) {
+  const episodes = r.episodes ?? [];
+  const add = useWrite<{ note?: string; time: string }>('post', `/reactions/${r._id}/episodes`);
+  const remove = useWrite<string>('delete', (id) => `/reactions/${r._id}/episodes/${id}`);
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState('');
+
+  const first = episodes[0];
+  const last = episodes[episodes.length - 1];
+  const spanMin = first && last ? Math.round((+new Date(last.time) - +new Date(first.time)) / 60000) : 0;
+  const span = spanMin >= 90 ? `${(spanMin / 60).toFixed(1)} h` : `${spanMin} min`;
+
+  const save = async () => {
+    const res = (await add.mutateAsync({ time: new Date().toISOString(), note: note.trim() || undefined })) as { queued?: boolean };
+    toast(res?.queued ? 'Saved on this phone. Will sync when online.' : `Vomit ${episodes.length + 1} recorded`, res?.queued ? 'queued' : 'ok');
+    setNote('');
+    setOpen(false);
+  };
+
+  return (
+    <div className="mt-2 rounded-xl bg-surface p-3 ring-1 ring-red-200">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-sm font-semibold">
+            {episodes.length === 0 ? 'No vomits recorded' : `Vomited ${episodes.length} time${episodes.length === 1 ? '' : 's'}`}
+          </div>
+          {episodes.length > 1 && <div className="text-xs text-slate-600">Over {span} · last at {formatTime(last.time)}</div>}
+        </div>
+        <button type="button" className="btn-primary shrink-0 px-3 text-sm" onClick={() => setOpen(true)}>
+          <Plus className="h-5 w-5" /> Vomit
+        </button>
+      </div>
+      {episodes.length > 0 && (
+        <ol className="mt-2 flex flex-col divide-y divide-slate-100 text-xs">
+          {episodes.map((ep, i) => (
+            <li key={ep._id ?? i} className="flex items-center gap-2 py-1">
+              <span className="w-5 shrink-0 text-slate-500">{i + 1}.</span>
+              <span className="w-[68px] shrink-0 font-medium">{formatTime(ep.time)}</span>
+              <span className="min-w-0 flex-1 text-slate-600">{ep.note}</span>
+              {ep._id && (
+                <button
+                  type="button"
+                  aria-label={`Remove vomit ${i + 1}`}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-700"
+                  onClick={async () => {
+                    if (await confirmDialog({ title: `Remove vomit ${i + 1} (${formatTime(ep.time)})?`, confirmLabel: 'Remove', danger: true })) remove.mutate(ep._id);
+                  }}
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+      <Sheet open={open} onClose={() => setOpen(false)} title="Record a vomit">
+        <div className="flex flex-col gap-4">
+          <p className="text-sm text-slate-600">Recorded at the current time, {formatTime(new Date())}.</p>
+          <label className="label flex flex-col gap-1.5">
+            Note (optional)
+            <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Small amount, mostly milk…" />
+          </label>
+          <button type="button" className="btn-primary" disabled={add.isPending} onClick={save}>
+            {add.isPending ? 'Saving…' : 'Add vomit'}
+          </button>
+        </div>
+      </Sheet>
+    </div>
   );
 }

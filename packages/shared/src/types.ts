@@ -155,9 +155,16 @@ export interface Reaction {
   types: ReactionType[];
   severity: 1 | 2 | 3 | 4 | 5;
   notes?: string;
+  /** Each vomit (or other repeated event) during this reaction, oldest first. */
+  episodes?: ReactionEpisode[];
   createdAt?: string;
 }
-export type ReactionInput = Omit<Reaction, '_id' | 'createdAt'>;
+export interface ReactionEpisode {
+  _id: string;
+  time: string;
+  note?: string;
+}
+export type ReactionInput = Omit<Reaction, '_id' | 'createdAt' | 'episodes'>;
 
 export interface Growth {
   _id: string;
