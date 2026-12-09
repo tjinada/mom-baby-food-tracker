@@ -5,6 +5,7 @@ import { ageInMonths, type Settings } from '@mbft/shared';
 import { apiClient, getErrorMessage } from '@/api/client';
 import { keys, useGrowth, useSettings } from '@/api/hooks';
 import { localDate } from '@/lib/dates';
+import { useTheme, type ThemeChoice } from '@/lib/theme';
 import { ErrorText, PageHeader, Segmented, Spinner } from '@/components/ui';
 
 export function SettingsPage() {
@@ -13,6 +14,7 @@ export function SettingsPage() {
   const [form, setForm] = useState<Settings>();
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string>();
+  const [theme, setTheme] = useTheme();
 
   useEffect(() => {
     if (settings) setForm(settings);
@@ -48,6 +50,18 @@ export function SettingsPage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title="Settings" />
+      <section className="card flex flex-col gap-3 p-4">
+        <span className="label">Appearance (this device)</span>
+        <Segmented<ThemeChoice>
+          options={[
+            { value: 'system', label: 'Phone setting' },
+            { value: 'light', label: 'Light' },
+            { value: 'dark', label: 'Dark' },
+          ]}
+          value={theme}
+          onChange={setTheme}
+        />
+      </section>
       <section className="card flex flex-col gap-4 p-4">
         <h2 className="font-semibold">Baby</h2>
         <label className="label flex flex-col gap-1.5">

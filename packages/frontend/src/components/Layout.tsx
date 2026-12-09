@@ -45,7 +45,7 @@ export function Layout() {
       <main className="flex-1 px-5 pb-28">
         <Outlet />
       </main>
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)]">
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-surface pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto grid h-16 max-w-lg grid-cols-4">
           {NAV.map(({ to, icon: Icon, label, end }) => (
             <NavLink

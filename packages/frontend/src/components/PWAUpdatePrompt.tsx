@@ -18,7 +18,7 @@ export function PWAUpdatePrompt() {
       <div className="flex items-center gap-3">
         <RefreshCw className="h-5 w-5 shrink-0" />
         <p className="flex-1 text-sm">A new version is ready.</p>
-        <button type="button" className="btn bg-white px-3 text-sm text-primary-700" onClick={() => updateServiceWorker(true)}>
+        <button type="button" className="btn bg-surface px-3 text-sm text-primary-700" onClick={() => updateServiceWorker(true)}>
           Update
         </button>
         <button type="button" className="btn px-2 text-sm text-white/90" onClick={() => setNeedRefresh(false)}>

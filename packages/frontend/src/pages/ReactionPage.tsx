@@ -37,7 +37,7 @@ export function ReactionPage() {
             const on = types.includes(t);
             return (
               <button key={t} type="button" aria-pressed={on} onClick={() => setTypes(on ? types.filter((x) => x !== t) : [...types, t])}
-                className={`h-10 rounded-full px-3.5 text-sm ${on ? 'bg-primary-600 font-semibold text-white' : 'bg-white ring-1 ring-slate-300'}`}>
+                className={`h-10 rounded-full px-3.5 text-sm ${on ? 'bg-primary-600 font-semibold text-white' : 'bg-surface ring-1 ring-slate-300'}`}>
                 {REACTION_LABELS[t]}
               </button>
             );

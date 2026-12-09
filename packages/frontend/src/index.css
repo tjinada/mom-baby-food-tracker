@@ -3,19 +3,96 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --c-slate-50: 248 250 252;
+    --c-slate-100: 241 245 249;
+    --c-slate-200: 226 232 240;
+    --c-slate-300: 203 213 225;
+    --c-slate-400: 148 163 184;
+    --c-slate-500: 100 116 139;
+    --c-slate-600: 71 85 105;
+    --c-slate-700: 51 65 85;
+    --c-slate-800: 30 41 59;
+    --c-slate-900: 15 23 42;
+    --c-primary-50: 240 249 255;
+    --c-primary-100: 224 242 254;
+    --c-primary-200: 186 230 253;
+    --c-primary-300: 125 211 252;
+    --c-primary-400: 56 189 248;
+    --c-primary-500: 14 165 233;
+    --c-primary-600: 2 132 199;
+    --c-primary-700: 3 105 161;
+    --c-primary-800: 7 89 133;
+    --c-primary-900: 12 74 110;
+    --c-mom-50: 255 247 237;
+    --c-mom-100: 255 237 213;
+    --c-mom-600: 194 65 12;
+    --c-mom-700: 154 52 18;
+    --c-red-50: 254 242 242;
+    --c-red-100: 254 226 226;
+    --c-red-200: 254 202 202;
+    --c-red-500: 239 68 68;
+    --c-red-700: 185 28 28;
+    --c-red-800: 153 27 27;
+    --c-red-900: 127 29 29;
+    --c-amber-50: 255 251 235;
+    --c-amber-100: 254 243 199;
+    --c-amber-800: 146 64 14;
+    --c-amber-900: 120 53 15;
+    --c-surface-DEFAULT: 255 255 255;
+  }
+  html.dark {
+    color-scheme: dark;
+    --c-slate-50: 2 6 23;
+    --c-slate-100: 30 41 59;
+    --c-slate-200: 51 65 85;
+    --c-slate-300: 71 85 105;
+    --c-slate-400: 100 116 139;
+    --c-slate-500: 148 163 184;
+    --c-slate-600: 160 174 192;
+    --c-slate-700: 203 213 225;
+    --c-slate-800: 226 232 240;
+    --c-slate-900: 241 245 249;
+    --c-primary-50: 8 47 73;
+    --c-primary-100: 12 74 110;
+    --c-primary-200: 7 89 133;
+    --c-primary-300: 3 105 161;
+    --c-primary-400: 56 189 248;
+    --c-primary-500: 14 165 233;
+    --c-primary-600: 2 132 199;
+    --c-primary-700: 125 211 252;
+    --c-primary-800: 186 230 253;
+    --c-primary-900: 224 242 254;
+    --c-mom-50: 67 20 7;
+    --c-mom-100: 124 45 18;
+    --c-mom-600: 194 65 12;
+    --c-mom-700: 253 186 116;
+    --c-red-50: 69 10 10;
+    --c-red-100: 127 29 29;
+    --c-red-200: 153 27 27;
+    --c-red-500: 239 68 68;
+    --c-red-700: 252 165 165;
+    --c-red-800: 254 202 202;
+    --c-red-900: 254 226 226;
+    --c-amber-50: 69 26 3;
+    --c-amber-100: 120 53 15;
+    --c-amber-800: 253 230 138;
+    --c-amber-900: 254 243 199;
+    --c-surface-DEFAULT: 15 23 42;
+  }
   html { -webkit-tap-highlight-color: transparent; }
   body { @apply bg-slate-50 text-slate-900 font-sans antialiased; }
 }
 
 @layer components {
-  .card { @apply bg-white rounded-2xl shadow-sm ring-1 ring-slate-900/5; }
+  .card { @apply bg-surface rounded-2xl shadow-sm ring-1 ring-slate-900/5; }
   .label { @apply text-[13px] font-medium text-slate-700; }
-  .input { @apply w-full h-12 rounded-xl border border-slate-300 bg-white px-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500; }
+  .input { @apply w-full h-12 rounded-xl border border-slate-300 bg-surface px-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500; }
   .btn { @apply inline-flex items-center justify-center gap-2 min-h-[44px] rounded-xl px-4 font-semibold transition-colors disabled:opacity-50 select-none touch-manipulation; }
-  .btn-primary { @apply btn bg-primary-600 text-white hover:bg-primary-700 active:bg-primary-800; }
-  .btn-secondary { @apply btn bg-white text-slate-900 ring-1 ring-slate-300 hover:bg-slate-50; }
-  .btn-danger { @apply btn bg-white text-red-700 ring-1 ring-red-200 hover:bg-red-50; }
+  .btn-primary { @apply btn bg-primary-600 text-white hover:brightness-110 active:brightness-95; }
+  .btn-secondary { @apply btn bg-surface text-slate-900 ring-1 ring-slate-300 hover:bg-slate-50; }
+  .btn-danger { @apply btn bg-surface text-red-700 ring-1 ring-red-200 hover:bg-red-50; }
   .chip { @apply inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold; }
-  .seg { @apply h-11 rounded-xl ring-1 ring-slate-300 bg-white text-sm text-slate-900; }
+  .seg { @apply h-11 rounded-xl ring-1 ring-slate-300 bg-surface text-sm text-slate-900; }
   .seg-on { @apply h-11 rounded-xl bg-primary-600 text-white text-sm font-semibold; }
 }

@@ -196,7 +196,7 @@ export function FoodForm({ food, initial, onSaved, onCancel }: FoodFormProps) {
                 type="button"
                 aria-pressed={on}
                 onClick={() => setAllergens(on ? allergens.filter((x) => x !== a) : [...allergens, a])}
-                className={`h-9 rounded-full px-3 text-sm ${on ? 'bg-mom-600 font-semibold text-white' : 'bg-white ring-1 ring-slate-300'}`}
+                className={`h-9 rounded-full px-3 text-sm ${on ? 'bg-mom-600 font-semibold text-white' : 'bg-surface ring-1 ring-slate-300'}`}
               >
                 {allergenLabel(a)}
               </button>

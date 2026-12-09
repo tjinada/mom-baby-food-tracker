@@ -172,7 +172,7 @@ export function LogMealPage() {
       {savedForWho.length > 0 && (
         <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1">
           {savedForWho.map((m) => (
-            <button key={m._id} type="button" onClick={() => useSaved(m._id, m.text)} className="h-9 shrink-0 rounded-full bg-white px-3 text-[13px] ring-1 ring-slate-300 hover:ring-primary-500">
+            <button key={m._id} type="button" onClick={() => useSaved(m._id, m.text)} className="h-9 shrink-0 rounded-full bg-surface px-3 text-[13px] ring-1 ring-slate-300 hover:ring-primary-500">
               {m.name}
             </button>
           ))}
