@@ -331,3 +331,13 @@ describe('scanned product to label values', () => {
     expect(productLabel({ servingText: '1 pouch (128 mL)' })).toBeUndefined();
   });
 });
+
+describe('serving text as printed on Canadian labels', () => {
+  it('reads "Per 1 pouch (128 mL)" as one pouch of 128 ml, not a generic serving and not grams', () => {
+    expect(parseServingText('Per 1 pouch (128 mL)')).toEqual({ household: { qty: 1, unit: 'pouch' }, ml: 128 });
+    expect(productLabel({ kcalPerServing: 120, servingMl: 128, servingText: 'Per 1 pouch (128 mL)' })).toEqual({ kcal: 120, qty: 1, unit: 'pouch', ml: 128 });
+  });
+  it('reads "Serving size: 2 tbsp (32 g)"', () => {
+    expect(parseServingText('Serving size: 2 tbsp (32 g)')).toEqual({ household: { qty: 2, unit: 'tbsp' }, grams: 32 });
+  });
+});

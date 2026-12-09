@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, CameraOff, FileText, ImagePlus, ScanBarcode, X } from 'lucide-react';
+import { Camera, CameraOff, FileText, ImagePlus, ScanBarcode } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { normalizeBarcode, type BarcodeLookup } from '@mbft/shared';
 import { apiClient, getErrorMessage, type ApiResponse } from '@/api/client';
@@ -182,7 +182,10 @@ export function productToInitial(p: Extract<BarcodeLookup, { found: 'product' }>
   };
 }
 
-/** Photograph the nutrition facts / ingredients and let the server read them (Grok). */
+/**
+ * Photograph the nutrition facts / ingredients and let the server read them (Grok).
+ * One step: as soon as a photo is taken or picked it is read, and the result opens in the food form.
+ */
 function LabelPhotos({ onResult }: { onResult: (r: BarcodeLookup) => void }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const { data: status } = useQuery({
@@ -196,18 +199,11 @@ function LabelPhotos({ onResult }: { onResult: (r: BarcodeLookup) => void }) {
 
   if (!status?.enabled) return null;
 
-  const add = async (files: FileList | null) => {
-    if (!files?.length) return;
-    const urls = await Promise.all([...files].map((f) => photoToDataUrl(f)));
-    setPhotos((p) => [...p, ...urls].slice(0, 4));
-    if (fileRef.current) fileRef.current.value = '';
-  };
-
-  const read = async () => {
+  const read = async (images: string[]) => {
     setBusy(true);
     setError(undefined);
     try {
-      const res = await apiClient.post<ApiResponse<BarcodeLookup>>('/foods/label', { images: photos }, { timeout: 90000 });
+      const res = await apiClient.post<ApiResponse<BarcodeLookup>>('/foods/label', { images }, { timeout: 90000 });
       onResult(res.data.data);
     } catch (e) {
       setError(getErrorMessage(e));
@@ -216,33 +212,46 @@ function LabelPhotos({ onResult }: { onResult: (r: BarcodeLookup) => void }) {
     }
   };
 
+  const onPick = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setError(undefined);
+    setBusy(true);
+    let urls: string[];
+    try {
+      urls = (await Promise.all([...files].map((f) => photoToDataUrl(f)))).slice(0, 4);
+    } catch {
+      setBusy(false);
+      setError('That photo could not be opened. Try taking it again.');
+      return;
+    } finally {
+      if (fileRef.current) fileRef.current.value = '';
+    }
+    setPhotos(urls);
+    await read(urls);
+  };
+
   return (
     <div className="flex flex-col gap-3 rounded-2xl bg-elevated/60 p-3 ring-1 ring-slate-200">
       <p className="flex items-center gap-2 text-sm font-semibold">
         <FileText className="h-4 w-4" aria-hidden /> No barcode? Photograph the label
       </p>
-      <p className="hint">Take a photo of the nutrition facts and one of the ingredients. The photos are sent to Grok (xAI) to be read, and you check the result before anything is saved.</p>
-      <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => add(e.target.files)} />
-      {photos.length > 0 && (
-        <div className="flex gap-4 pt-2">
-          {photos.map((src, i) => (
-            <span key={i} className="relative">
-              <img src={src} alt={`Label photo ${i + 1}`} className="h-16 w-16 rounded-lg object-cover" />
-              <button type="button" aria-label="Remove photo" onClick={() => setPhotos(photos.filter((_, j) => j !== i))} className="absolute -right-3 -top-3 flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-slate-50 ring-2 ring-surface">
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </span>
-          ))}
+      <p className="hint">Take one photo that shows the nutrition facts, and the ingredients if they fit. It is sent to Grok (xAI) and read straight away, and you check the result before anything is saved.</p>
+      <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" tabIndex={-1} aria-hidden onChange={(e) => onPick(e.target.files)} />
+      {busy ? (
+        <div className="flex items-center gap-3">
+          {photos[0] && <img src={photos[0]} alt="" className="h-12 w-12 rounded-lg object-cover" />}
+          <Spinner label="Reading the label" />
         </div>
+      ) : (
+        <button type="button" className="btn-primary text-sm" onClick={() => fileRef.current?.click()}>
+          <ImagePlus className="h-4 w-4" aria-hidden /> {error && photos.length ? 'Take another photo' : 'Take a photo of the label'}
+        </button>
       )}
-      <div className="grid grid-cols-2 gap-2">
-        <button type="button" className="btn-secondary text-sm" disabled={busy || photos.length >= 4} onClick={() => fileRef.current?.click()}>
-          <ImagePlus className="h-4 w-4" /> {photos.length ? 'Add another' : 'Add photo'}
+      {error && photos.length > 0 && !busy && (
+        <button type="button" className="btn-secondary text-sm" onClick={() => read(photos)}>
+          Try the same photo again
         </button>
-        <button type="button" className="btn-primary text-sm" disabled={busy || !photos.length} onClick={read}>
-          {busy ? 'Reading…' : 'Read label'}
-        </button>
-      </div>
+      )}
       <ErrorText>{error}</ErrorText>
     </div>
   );

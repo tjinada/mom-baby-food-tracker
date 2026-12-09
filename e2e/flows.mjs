@@ -262,6 +262,21 @@ await step('13c a scan fills in the pouch values', async () => {
   check('13c saved per pouch with its barcode', f && f.perUnit.kcal === 120 && f.perUnit.ml === 128 && f.noWeightBasis === true && f.barcode === '0628619300030' && f.source === 'barcode', JSON.stringify(f));
 });
 
+await step('13d a label photo is read as soon as it is taken', async () => {
+  await fresh(); await api('POST', '/_seed', {}); await p.goto(B + '/foods'); await w(600);
+  await p.getByRole('button', { name: 'Scan a package' }).click(); await w(500);
+  check('13d one button, no separate read step', await p.getByRole('button', { name: 'Take a photo of the label' }).count() === 1 && await p.getByRole('button', { name: 'Read label' }).count() === 0 && await p.getByRole('button', { name: 'Add photo' }).count() === 0);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await api('POST', '/_fail', { count: 1 });
+  await p.locator('input[type=file][multiple]').setInputFiles({ name: 'label.png', mimeType: 'image/png', buffer: png }); await w(1200);
+  check('13d a failed read is explained and can be retried', await p.getByRole('button', { name: 'Try the same photo again' }).count() === 1 && await p.getByRole('button', { name: 'Take another photo' }).count() === 1, (await body()).slice(-500));
+  await p.getByRole('button', { name: 'Try the same photo again' }).click(); await w(1200);
+  check('13d the result opens in the food form without another tap', await has('Filled in from your label photos') && await p.getByLabel('Name', { exact: true }).inputValue() === 'Baby Gourmet Veggie Beef Bolognese & Pasta', (await body()).slice(0, 500));
+  const v = [await p.getByLabel('Calories', { exact: true }).inputValue(), await p.getByLabel('Amount', { exact: true }).inputValue(), await p.getByLabel('Unit').inputValue(), await p.getByLabel(/Holds \(ml\)/).inputValue(), await p.getByLabel(/Weighs \(g\)/).inputValue()];
+  check('13d 120 kcal per 1 pouch, 128 ml, ml not used as grams', v.join('|') === '120|1|pouch|128|', v.join('|'));
+  check('13d nothing is saved by reading a photo', !(await dump()).foods.some(f => /Bolognese/.test(f.name)));
+});
+
 await step('14 camera unavailable', async () => {
   await p.goto(B + '/foods'); await w(600); await p.getByRole('button', { name: 'Scan a package' }).click(); await w(500);
   check('14 camera does not start by itself', await p.getByRole('button', { name: 'Scan with the camera' }).count() === 1);

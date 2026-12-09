@@ -25,7 +25,7 @@ Five tabs: **Today**, **Insights**, a centre **Log** button, **Foods** and **Set
 - **Reactions**: symptoms, a deliberately chosen severity, optional end time, and a time-ordered list of what was logged before, with the look-back window shown. It never names a cause.
 - **Insights**: nutrition over 7, 30 or 90 days (gaps shown as gaps), reaction history, growth, and a **visit summary** to print, save as PDF or download as CSV.
 - **Foods**: search, favourites, recent, USDA lookup with a preview before importing, barcode scanning, and a label-first form that converts "70 kcal per pouch (113 g)" for you.
-- **Label photos**: photograph the nutrition facts and ingredients and Grok reads them into a new food for you to check. Sign in once with your SuperGrok account under Settings > Label photos (or set `XAI_API_KEY` in `.env`); the option is hidden until one is set up. Only the label photos are sent.
+- **Label photos**: take a photo of the nutrition facts and Grok reads it straight away into a new food for you to check. Sign in once with your SuperGrok account under Settings > Label photos (or set `XAI_API_KEY` in `.env`); the option is hidden until one is set up. Only the label photos are sent.
 - **Barcode scanning**: lookups use Open Food Facts first, then USDA branded foods. The live camera needs https; otherwise take a photo of the barcode or type the digits.
 - **Drafts and offline**: a half-typed meal or reaction is kept on the phone, and entries made without signal are queued and stored once.
 

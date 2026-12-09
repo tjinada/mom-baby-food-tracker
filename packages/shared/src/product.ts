@@ -23,7 +23,8 @@ export function parseServingText(text?: string): ServingText {
   const l = /(\d+(?:[.,]\d+)?)\s*(l|lit(?:er|re)s?)\b/i.exec(text);
   if (ml && number(ml[1]) > 0) out.ml = number(ml[1]);
   else if (l && number(l[1]) > 0) out.ml = number(l[1]) * 1000;
-  const lead = /^\s*([\d.,/\s½¼¾⅓⅔]+?)\s*([a-zA-Z]+)/.exec(text);
+  // Labels often print it as "Per 1 pouch (128 mL)" or "Serving size: 2 tbsp (32 g)"
+  const lead = /^\s*(?:(?:per|pour|serving size|serving|portion)\b\s*:?\s*)?([\d.,/\s½¼¾⅓⅔]+?)\s*([a-zA-Z]+)/i.exec(text);
   if (lead) {
     const qty = parseQuantity(lead[1].trim().replace(',', '.'));
     const unit = normalizeUnit(lead[2]);
