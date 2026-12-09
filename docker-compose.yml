@@ -1,0 +1,44 @@
+# =============================================================================
+# Mom & Baby Food Tracker - Docker Compose (Unraid or any Docker host)
+#
+#   docker compose up -d --build
+#   open http://<server-ip>:8093
+#
+# Internal-only app: no login. Keep it on your home network / behind your tunnel.
+# =============================================================================
+
+services:
+  mom-baby-food-tracker:
+    container_name: mom-baby-food-tracker
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8093:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - MONGO_URI=mongodb://mbft-mongodb:27017/mom-baby-food-tracker
+      # Free key from https://fdc.nal.usda.gov/api-key-signup (DEMO_KEY allows ~30 lookups/hour)
+      - USDA_API_KEY=${USDA_API_KEY:-DEMO_KEY}
+    depends_on:
+      - mbft-mongodb
+    networks:
+      - mbft_network
+    restart: unless-stopped
+
+  mbft-mongodb:
+    container_name: mbft-mongodb
+    image: mongo:7
+    volumes:
+      - mbft_mongo_data:/data/db
+    networks:
+      - mbft_network
+    restart: unless-stopped
+
+networks:
+  mbft_network:
+    driver: bridge
+
+volumes:
+  mbft_mongo_data:

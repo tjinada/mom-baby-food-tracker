@@ -1,0 +1,24 @@
+{
+  "name": "mom-baby-food-tracker",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Food, reaction and calorie tracker for mom and baby",
+  "scripts": {
+    "dev": "concurrently \"pnpm dev:backend\" \"pnpm dev:frontend\"",
+    "dev:frontend": "pnpm --filter @mbft/frontend dev",
+    "dev:backend": "pnpm --filter @mbft/backend dev",
+    "build": "pnpm --filter @mbft/shared build && pnpm --filter @mbft/backend build && pnpm --filter @mbft/frontend build",
+    "test": "pnpm -r test",
+    "clean": "pnpm -r clean && rimraf node_modules"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "rimraf": "^5.0.5",
+    "typescript": "^5.4.0"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "packageManager": "pnpm@10.11.0"
+}
