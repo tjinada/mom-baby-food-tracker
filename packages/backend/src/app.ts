@@ -33,7 +33,7 @@ export function createApp(): Express {
       origin: config.isDevelopment ? ['http://localhost:5173', 'http://localhost:3000'] : true,
     })
   );
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '12mb' }));
 
   app.get('/api/health', (_req, res) => {
     sendSuccess(res, {

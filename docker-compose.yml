@@ -21,6 +21,8 @@ services:
       - MONGO_URI=mongodb://mbft-mongodb:27017/mom-baby-food-tracker
       # Free key from https://fdc.nal.usda.gov/api-key-signup (DEMO_KEY allows ~30 lookups/hour)
       - USDA_API_KEY=${USDA_API_KEY:-DEMO_KEY}
+      - XAI_API_KEY=${XAI_API_KEY:-}
+      - XAI_MODEL=${XAI_MODEL:-grok-4.7}
     depends_on:
       - mbft-mongodb
     networks:

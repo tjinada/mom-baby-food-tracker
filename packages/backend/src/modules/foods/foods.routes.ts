@@ -6,6 +6,7 @@ import { sendCreated, sendNoContent, sendSuccess } from '../../utils/response.js
 import { FoodModel, allFoodsLean } from './food.model.js';
 import { getUsdaFood, searchUsda } from './usda.service.js';
 import { lookupBarcode } from './barcode.service.js';
+import { labelScanEnabled, readLabel } from './label.service.js';
 
 const router: RouterType = Router();
 
@@ -92,6 +93,16 @@ router.get(
     const product = await lookupBarcode(code);
     if (!product) throw NotFoundError(`No product found for barcode ${code}. You can add it by hand.`);
     sendSuccess(res, { found: 'product', product });
+  })
+);
+
+// Nutrition label photos read by Grok (needs XAI_API_KEY)
+router.get('/label/status', (_req, res) => sendSuccess(res, { enabled: labelScanEnabled() }));
+router.post(
+  '/label',
+  validateBody(z.object({ images: z.array(z.string().regex(/^data:image\/(jpeg|png|webp);base64,/)).min(1).max(4) })),
+  asyncHandler(async (req, res) => {
+    sendSuccess(res, { found: 'product', product: await readLabel(req.body.images) });
   })
 );
 

@@ -22,6 +22,7 @@ export interface FoodFormProps {
     unitGrams?: { unit: Unit; grams: number };
     barcode?: string;
     allergens?: Allergen[];
+    notes?: string;
   };
   onSaved: (food: Food) => void;
   onCancel?: () => void;
@@ -41,7 +42,7 @@ export function FoodForm({ food, initial, onSaved, onCancel }: FoodFormProps) {
   );
   const [barcode, setBarcode] = useState(food?.barcode ?? initial?.barcode ?? '');
   const [allergens, setAllergens] = useState<Allergen[]>(food?.allergens ?? initial?.allergens ?? guessAllergens(initial?.name ?? ''));
-  const [notes, setNotes] = useState(food?.notes ?? '');
+  const [notes, setNotes] = useState(food?.notes ?? initial?.notes ?? '');
 
   // "From the label" helper: X kcal per amount unit (optionally weighing N g)
   const [hKcal, setHKcal] = useState('');

@@ -229,7 +229,9 @@ export interface BarcodeProduct {
   servingGrams?: number;
   servingText?: string;
   allergens: Allergen[];
-  source: 'openfoodfacts' | 'usda';
+  source: 'openfoodfacts' | 'usda' | 'label';
+  /** Ingredient list read from a label photo */
+  ingredients?: string;
 }
 
 export type BarcodeLookup = { found: 'food'; food: Food } | { found: 'product'; product: BarcodeProduct };

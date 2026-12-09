@@ -24,6 +24,7 @@ Internal only: there is no login.
 - **Reactions** with symptoms, severity, and what was eaten 2 to 48 hours before (window editable).
 - **Today**: calorie ring vs target (default 850 kcal), 7-day average, timeline of baby and mom entries.
 - **Foods**: edit starter foods, add your own, or import from the USDA FoodData Central database.
+- **Label photos**: no barcode, or not in the databases? Photograph the nutrition facts and ingredients and Grok reads calories, serving size and allergens into a new food for you to check. Needs `XAI_API_KEY` in `.env`; the option is hidden without it.
 - **Barcode scanning**: scan a package from Foods, or from an unknown line while logging. Lookups use Open Food Facts first, then USDA branded foods. Scanned foods remember their barcode, so the next scan finds them instantly. The live camera needs the app opened over https (for example through a Cloudflare tunnel); over plain http you can take a photo of the barcode or type the digits.
 - **Offline**: entries made without signal are queued on the phone and synced when back online.
 
