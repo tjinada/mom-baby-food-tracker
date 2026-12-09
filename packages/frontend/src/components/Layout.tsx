@@ -42,11 +42,11 @@ export function Layout() {
           {online ? `Syncing ${pending} saved entr${pending === 1 ? 'y' : 'ies'}…` : `Offline. ${pending ? `${pending} waiting to sync.` : 'Entries will sync later.'}`}
         </div>
       )}
-      <main className="flex-1 px-5 pb-28">
+      <main className="flex-1 px-5 pb-24">
         <Outlet />
       </main>
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-surface pb-[env(safe-area-inset-bottom)]">
-        <div className="mx-auto grid h-16 max-w-lg grid-cols-4">
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-surface pb-[max(0.25rem,calc(env(safe-area-inset-bottom)-1rem))]">
+        <div className="mx-auto grid h-14 max-w-lg grid-cols-4">
           {NAV.map(({ to, icon: Icon, label, end }) => (
             <NavLink
               key={to}
@@ -59,7 +59,7 @@ export function Layout() {
             >
               {({ isActive }) => (
                 <>
-                  <span className={`flex h-8 w-14 items-center justify-center rounded-full transition-colors ${isActive ? 'bg-primary-100' : ''}`}>
+                  <span className={`flex h-7 w-14 items-center justify-center rounded-full transition-colors ${isActive ? 'bg-primary-100' : ''}`}>
                     <Icon className="h-[22px] w-[22px]" strokeWidth={isActive ? 2.5 : 2} />
                   </span>
                   {label}
