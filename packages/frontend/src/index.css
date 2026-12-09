@@ -82,7 +82,9 @@
   }
   html { -webkit-tap-highlight-color: transparent; }
   /* iOS Safari gives date inputs a fixed native width and centres the text */
-  input[type='datetime-local'], input[type='date'], input[type='time'] { -webkit-appearance: none; appearance: none; min-width: 0; display: flex; align-items: center; }
+  input[type='datetime-local'], input[type='date'], input[type='time'] { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; display: flex; align-items: center; }
+  /* Grid/flex children default to min-width:auto, which lets a wide native input push past its column */
+  label { min-width: 0; }
   input::-webkit-date-and-time-value { text-align: left; }
   body { @apply bg-slate-50 text-slate-900 font-sans antialiased; }
 }

@@ -147,8 +147,8 @@ function GrowthSection() {
   return (
     <section className="card mt-2 flex flex-col gap-3 p-4">
       <h2 className="font-semibold">Weigh-ins</h2>
-      <div className="grid grid-cols-3 gap-2">
-        <label className="flex flex-col gap-1 text-xs text-slate-600">Date<input type="date" className="input h-11 px-2 text-sm" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="col-span-2 flex min-w-0 flex-col gap-1 text-xs text-slate-600">Date<input type="date" className="input h-11 px-3 text-sm" value={date} onChange={(e) => setDate(e.target.value)} /></label>
         <label className="flex flex-col gap-1 text-xs text-slate-600">Weight kg<input className="input h-11" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} /></label>
         <label className="flex flex-col gap-1 text-xs text-slate-600">Length cm<input className="input h-11" inputMode="decimal" value={length} onChange={(e) => setLength(e.target.value)} /></label>
       </div>
