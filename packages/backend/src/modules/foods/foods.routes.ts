@@ -97,7 +97,7 @@ router.get(
 );
 
 // Nutrition label photos read by Grok (needs XAI_API_KEY)
-router.get('/label/status', (_req, res) => sendSuccess(res, { enabled: labelScanEnabled() }));
+router.get('/label/status', asyncHandler(async (_req, res) => sendSuccess(res, { enabled: await labelScanEnabled() })));
 router.post(
   '/label',
   validateBody(z.object({ images: z.array(z.string().regex(/^data:image\/(jpeg|png|webp);base64,/)).min(1).max(4) })),

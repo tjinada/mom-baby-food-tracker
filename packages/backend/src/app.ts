@@ -16,6 +16,7 @@ import { seedBuiltinFoods } from './modules/foods/food.model.js';
 
 import settingsRoutes from './modules/settings/settings.routes.js';
 import foodsRoutes from './modules/foods/foods.routes.js';
+import xaiRoutes from './modules/xai/xai.routes.js';
 import mealsRoutes from './modules/meals/meals.routes.js';
 import entriesRoutes from './modules/entries/entries.routes.js';
 import reactionsRoutes from './modules/reactions/reactions.routes.js';
@@ -45,6 +46,7 @@ export function createApp(): Express {
 
   app.use('/api/settings', settingsRoutes);
   app.use('/api/foods', foodsRoutes);
+  app.use('/api/xai', xaiRoutes);
   app.use('/api/meals', mealsRoutes);
   app.use('/api/entries', entriesRoutes);
   app.use('/api/reactions', reactionsRoutes);

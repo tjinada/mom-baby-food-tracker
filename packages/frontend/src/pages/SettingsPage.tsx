@@ -6,6 +6,7 @@ import { apiClient, getErrorMessage } from '@/api/client';
 import { keys, useGrowth, useSettings } from '@/api/hooks';
 import { localDate } from '@/lib/dates';
 import { useTheme, type ThemeChoice } from '@/lib/theme';
+import { GrokSignIn } from '@/components/GrokSignIn';
 import { ErrorText, PageHeader, Segmented, Spinner } from '@/components/ui';
 
 export function SettingsPage() {
@@ -111,6 +112,7 @@ export function SettingsPage() {
       <button type="button" className="btn-primary" onClick={save}>{saved ? 'Saved' : 'Save settings'}</button>
 
       <GrowthSection />
+      <GrokSignIn />
     </div>
   );
 }

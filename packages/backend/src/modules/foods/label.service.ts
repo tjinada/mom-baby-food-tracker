@@ -1,6 +1,7 @@
 import { ALLERGENS, guessAllergens, normalizeBarcode, type Allergen, type BarcodeProduct } from '@mbft/shared';
 import { config } from '../../config/index.js';
 import { AppError, BadRequestError } from '../../middleware/error.middleware.js';
+import { xaiAvailable, xaiBearer } from '../xai/xai.auth.js';
 
 const PROMPT = `You are reading photos of a packaged food: the front, the nutrition facts table and/or the ingredient list.
 Labels may be bilingual (English/French, Canadian). Read only what is printed; do not guess values that are not visible.
@@ -45,17 +46,17 @@ interface LabelRead {
   barcode: string | null;
 }
 
-export const labelScanEnabled = () => !!config.xaiApiKey;
+export const labelScanEnabled = () => xaiAvailable();
 
 /** Read nutrition label photos (data URLs) with Grok and turn them into a product to prefill a food. */
 export async function readLabel(images: string[]): Promise<BarcodeProduct & { ingredients?: string }> {
-  if (!config.xaiApiKey) throw new AppError('Label scanning needs an XAI_API_KEY in the server settings.', 503);
   if (!images.length) throw BadRequestError('Add at least one photo');
 
-  const res = await fetch('https://api.x.ai/v1/responses', {
+  const call = async (force: boolean) =>
+    fetch('https://api.x.ai/v1/responses', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.xaiApiKey}` },
-    signal: AbortSignal.timeout(60000),
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await xaiBearer(force)}` },
+    signal: AbortSignal.timeout(90000),
     body: JSON.stringify({
       model: config.xaiModel,
       input: [
@@ -65,12 +66,16 @@ export async function readLabel(images: string[]): Promise<BarcodeProduct & { in
         },
       ],
       text: { format: { type: 'json_schema', name: 'food_label', schema: SCHEMA, strict: true } },
+      store: false,
     }),
   });
+  let res = await call(false);
+  // A SuperGrok token can be revoked early: refresh once and retry
+  if (res.status === 401 && !config.xaiApiKey) res = await call(true);
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
     console.warn('xAI label read failed', res.status, detail.slice(0, 500));
-    throw new AppError(res.status === 401 || res.status === 403 ? 'The xAI API key was refused. Check XAI_API_KEY.' : 'Could not read the label right now. Try again, or enter it by hand.', 502);
+    throw new AppError(res.status === 401 || res.status === 403 ? (config.xaiApiKey ? 'The xAI API key was refused. Check XAI_API_KEY.' : 'SuperGrok refused the request. Sign in again in Settings.') : 'Could not read the label right now. Try again, or enter it by hand.', 502);
   }
   const data = (await res.json()) as {
     output_text?: string;
