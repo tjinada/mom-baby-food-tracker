@@ -169,18 +169,41 @@ export function productToInitial(p: Extract<BarcodeLookup, { found: 'product' }>
   const label = productLabel(p);
   const sv = parseServingText(p.servingText);
   const from = p.source === 'label' ? 'your label photos' : p.source === 'usda' ? 'the USDA database' : 'Open Food Facts, a public product database';
-  return {
+  const base = {
     name: !p.name ? '' : p.brand && !p.name.toLowerCase().includes(p.brand.toLowerCase()) ? `${p.brand} ${p.name}` : p.name,
     nameMissing: !p.name,
     alias,
-    label,
-    kcalPer100g: !label && p.kcalPer100g !== undefined ? Math.round(p.kcalPer100g * 10) / 10 : undefined,
-    servingGrams: p.servingGrams,
-    ...(p.servingGrams && sv.household ? { unitGrams: { unit: sv.household.unit, grams: Math.round((p.servingGrams / sv.household.qty) * 100) / 100 } } : {}),
     barcode: p.barcode,
     allergens: p.allergens,
     notes: p.ingredients ? `Ingredients: ${p.ingredients}`.slice(0, 500) : undefined,
     checkNote: `Filled in from ${from}. It can be wrong or out of date: check the name, calories and allergens against your package before saving.`,
+  };
+  const r1 = (n: number) => Math.round(n * 10) / 10;
+
+  // Formula: the powder figure (per 100 g) and the mixed figure (per 100 ml) are different foods and are never swapped
+  if (p.category === 'formula') {
+    const powder = p.kcalPer100g !== undefined ? { kcalPer100g: r1(p.kcalPer100g) } : undefined;
+    const mixed = p.kcalPer100ml !== undefined ? { label: { kcal: r1(p.kcalPer100ml), qty: 100, unit: 'ml' as const } } : label ? { label } : undefined;
+    // A tin with a per-100 g column is powder even if the reader did not say so
+    const prep = p.prep ?? (powder ? 'powder' : 'prepared');
+    const mine = prep === 'powder' ? powder : mixed;
+    return {
+      ...base,
+      category: 'formula',
+      prep,
+      byType: { ...(powder ? { formula_powder: powder } : {}), ...(mixed ? { formula_prepared: mixed } : {}) },
+      kcalPer100g: mine && 'kcalPer100g' in mine ? mine.kcalPer100g : undefined,
+      label: mine && 'label' in mine ? mine.label : undefined,
+      ...(prep === 'powder' && p.scoopGrams ? { unitGrams: { unit: 'scoop' as const, grams: p.scoopGrams } } : {}),
+    };
+  }
+
+  return {
+    ...base,
+    label,
+    kcalPer100g: !label && p.kcalPer100g !== undefined ? r1(p.kcalPer100g) : undefined,
+    servingGrams: p.servingGrams,
+    ...(p.servingGrams && sv.household ? { unitGrams: { unit: sv.household.unit, grams: Math.round((p.servingGrams / sv.household.qty) * 100) / 100 } } : {}),
   };
 }
 

@@ -8,10 +8,14 @@ Labels may be bilingual (English/French, Canadian). Read only what is printed; d
 Return:
 - name: the product name in English, only if it is printed in the photos (short, as on the front). If it is not visible, use null: do not make one up from the ingredients.
 - brand: brand if visible.
-- servingText: the serving size exactly as printed in English, e.g. "2 tbsp (32 g)".
+- servingText: the serving size exactly as printed in English, e.g. "2 tbsp (32 g)". Null if the table only has per 100 g / per 100 ml columns.
 - servingGrams: grams (or ml for liquids) in one serving, from the label.
 - kcalPerServing: Calories per serving.
-- kcalPer100g: calories per 100 g if printed; otherwise null.
+- kcalPer100g: calories (kcal, not kJ) per 100 g if printed; otherwise null. On a formula tin this is the "per 100 g" column, the dry powder.
+- kcalPer100ml: calories (kcal, not kJ) per 100 ml if printed; otherwise null. On a formula tin this is the "per 100 ml" column, the formula once mixed with water. Never copy one column into the other.
+- isInfantFormula: true if the product is an infant formula or follow-on formula.
+- form: "powder" if the package holds a dry powder to be mixed with water, "liquid" if it is ready to drink, otherwise "other".
+- scoopGrams: grams of powder in one level scoop, only if printed; otherwise null.
 - ingredients: the English ingredient list, including the "Contains:" line if any.
 - allergens: which of these the product contains, from the ingredients and any "Contains"/"May contain" statement (only "contains", not "may contain"): ${ALLERGENS.join(', ')}. Wheat, barley, rye and oats mean gluten.
 - barcode: UPC/EAN digits if a barcode number is visible, else null.
@@ -27,11 +31,15 @@ const SCHEMA = {
     servingGrams: { type: ['number', 'null'] },
     kcalPerServing: { type: ['number', 'null'] },
     kcalPer100g: { type: ['number', 'null'] },
+    kcalPer100ml: { type: ['number', 'null'] },
+    isInfantFormula: { type: 'boolean' },
+    form: { type: 'string', enum: ['powder', 'liquid', 'other'] },
+    scoopGrams: { type: ['number', 'null'] },
     ingredients: { type: ['string', 'null'] },
     allergens: { type: 'array', items: { type: 'string', enum: [...ALLERGENS] } },
     barcode: { type: ['string', 'null'] },
   },
-  required: ['name', 'brand', 'servingText', 'servingGrams', 'kcalPerServing', 'kcalPer100g', 'ingredients', 'allergens', 'barcode'],
+  required: ['name', 'brand', 'servingText', 'servingGrams', 'kcalPerServing', 'kcalPer100g', 'kcalPer100ml', 'isInfantFormula', 'form', 'scoopGrams', 'ingredients', 'allergens', 'barcode'],
 };
 
 interface LabelRead {
@@ -41,6 +49,10 @@ interface LabelRead {
   servingGrams: number | null;
   kcalPerServing: number | null;
   kcalPer100g: number | null;
+  kcalPer100ml?: number | null;
+  isInfantFormula?: boolean;
+  form?: 'powder' | 'liquid' | 'other';
+  scoopGrams?: number | null;
   ingredients: string | null;
   allergens: string[];
   barcode: string | null;
@@ -123,6 +135,9 @@ export async function readLabel(images: string[]): Promise<BarcodeProduct & { in
   if (kcalPer100g === undefined && kcalPerServing !== undefined && servingGrams) {
     kcalPer100g = Math.round(((kcalPerServing / servingGrams) * 100) * 10) / 10;
   }
+  const pos = (n?: number | null) => (typeof n === 'number' && n > 0 ? n : undefined);
+  const kcalPer100ml = pos(read.kcalPer100ml);
+  const formula = read.isInfantFormula === true;
   const allergens = [
     ...new Set([
       ...read.allergens.filter((a): a is Allergen => (ALLERGENS as readonly string[]).includes(a)),
@@ -136,6 +151,7 @@ export async function readLabel(images: string[]): Promise<BarcodeProduct & { in
     name: read.name?.trim() || '',
     brand: read.brand?.trim() || undefined,
     kcalPer100g,
+    kcalPer100ml,
     kcalPerServing,
     servingGrams,
     servingMl,
@@ -143,5 +159,7 @@ export async function readLabel(images: string[]): Promise<BarcodeProduct & { in
     allergens,
     ingredients: read.ingredients ?? undefined,
     source: 'label',
+    ...(formula ? { category: 'formula' as const, ...(read.form === 'powder' ? { prep: 'powder' as const } : read.form === 'liquid' ? { prep: 'prepared' as const } : {}) } : {}),
+    ...(pos(read.scoopGrams) ? { scoopGrams: pos(read.scoopGrams) } : {}),
   };
 }

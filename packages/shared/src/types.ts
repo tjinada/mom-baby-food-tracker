@@ -389,6 +389,12 @@ export interface BarcodeProduct {
   source: 'openfoodfacts' | 'usda' | 'label';
   /** Ingredient list read from a label photo */
   ingredients?: string;
+  /** Infant formula, when the source says so. A tin of powder prints two columns: per 100 g of powder (kcalPer100g) and per 100 ml once mixed (kcalPer100ml). */
+  category?: FoodCategory;
+  /** For formula: what is in the package, dry powder or ready-to-drink liquid. */
+  prep?: PrepState;
+  /** Grams in one level scoop, when printed. */
+  scoopGrams?: number;
 }
 
 export type BarcodeLookup = { found: 'food'; food: Food } | { found: 'product'; product: BarcodeProduct };

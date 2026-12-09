@@ -211,9 +211,29 @@ export function FoodsPage() {
               food={edit === 'new' ? undefined : edit}
               initial={edit === 'new' ? newInitial : undefined}
               onSaved={(f) => {
-                setEdit(undefined);
                 setQ('');
                 toast(`Saved ${f.name}`);
+                // A formula tin read from a photo has a second figure: offer the other form (powder or mixed) straight away
+                const both = edit === 'new' ? newInitial?.byType : undefined;
+                const other = f.prep === 'powder' ? 'formula_prepared' : f.prep === 'prepared' ? 'formula_powder' : undefined;
+                const v = other && both?.formula_powder && both?.formula_prepared ? both[other] : undefined;
+                if (other && v) {
+                  const stem = f.name.replace(/[,\s]*\b(dry powder|powder|mixed|prepared)\b\s*$/i, '').trim();
+                  return openNew({
+                    name: other === 'formula_prepared' ? `${stem}, mixed` : `${stem} powder`,
+                    category: 'formula',
+                    prep: other === 'formula_prepared' ? 'prepared' : 'powder',
+                    kcalPer100g: v.kcalPer100g,
+                    label: v.label,
+                    allergens: f.allergens,
+                    notes: f.notes,
+                    checkNote:
+                      other === 'formula_prepared'
+                        ? `${f.name} is saved as dry powder. The same tin also gives the calories once mixed, filled in below. Add this second food to log by ml or fl oz, or cancel if you only log scoops.`
+                        : `${f.name} is saved as mixed formula. The same tin also gives the calories of the dry powder, filled in below. Add this second food to log by scoops or grams, or cancel if you only log ml.`,
+                  });
+                }
+                setEdit(undefined);
               }}
               onCancel={() => setEdit(undefined)}
             />

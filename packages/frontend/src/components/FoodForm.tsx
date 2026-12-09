@@ -26,7 +26,7 @@ import { Disclosure, ErrorText, Field, Segmented } from './ui';
 
 const WEIGHT_UNITS: Unit[] = ['tbsp', 'tsp', 'cup', 'scoop', 'pouch', 'jar', 'piece', 'slice', 'serving'];
 
-type FoodType = 'solid' | 'formula_powder' | 'formula_prepared' | 'breast_milk';
+export type FoodType = 'solid' | 'formula_powder' | 'formula_prepared' | 'breast_milk';
 const TYPE_LABELS: Record<FoodType, string> = {
   solid: 'Solid food or ingredient',
   formula_powder: 'Formula, dry powder',
@@ -55,6 +55,11 @@ export interface FoodFormProps {
     notes?: string;
     category?: FoodCategory;
     prep?: PrepState;
+    /**
+     * A formula tin prints two sets of calories: per 100 g of powder and per 100 ml once mixed.
+     * Each belongs to one type only; choosing the type in the form fills in its own figure, never the other's.
+     */
+    byType?: Partial<Record<FoodType, { kcalPer100g?: number; label?: LabelBasis }>>;
     /** Calories as printed on the package, e.g. from a scan: opens the form on "From the label" with these filled in. */
     label?: LabelBasis;
     /** Shown at the top when the values came from somewhere other than the parent. */
@@ -212,7 +217,9 @@ export function FoodForm({ food, initial, onSaved, onCancel }: FoodFormProps) {
       <Field
         label="Type"
         hint={
-          type === 'formula_powder'
+          isNew && initial?.byType?.formula_powder && initial?.byType?.formula_prepared
+            ? (type === 'formula_powder' ? 'This is the dry powder, used when you log scoops or grams. ' : type === 'formula_prepared' ? 'This is the formula once mixed, used when you log ml or fl oz. ' : '') + 'The tin gives one figure for powder and another for mixed formula. Changing the type switches to its own figure.'
+            : type === 'formula_powder'
             ? 'Used when you log scoops or grams of dry powder.'
             : type === 'formula_prepared'
               ? 'Used when you log ml or fl oz of mixed formula.'
@@ -223,8 +230,27 @@ export function FoodForm({ food, initial, onSaved, onCancel }: FoodFormProps) {
           className="input px-3"
           value={type}
           onChange={(e) => {
-            setType(e.target.value as FoodType);
+            const next = e.target.value as FoodType;
+            setType(next);
             setTypeTouched(true);
+            // A scanned tin has different calories for powder and for mixed formula: switch to the figure that belongs to this type
+            const v = isNew ? initial?.byType?.[next] : undefined;
+            if (v?.label) {
+              setMode('label');
+              setLKcal(String(v.label.kcal));
+              setLAmount(String(v.label.qty));
+              setLUnit(v.label.unit);
+              setLGrams(v.label.grams ? String(v.label.grams) : '');
+              setLMl(v.label.ml ? String(v.label.ml) : '');
+            } else if (v?.kcalPer100g !== undefined) {
+              setMode('per100');
+              setKcal100(String(v.kcalPer100g));
+            } else if (isNew && initial?.byType && (next === 'formula_powder' || next === 'formula_prepared')) {
+              // The tin did not give a figure for this type: leave it empty rather than keep the other type's number
+              setMode(next === 'formula_powder' ? 'per100' : 'label');
+              setKcal100('');
+              setLKcal('');
+            }
           }}
         >
           {(Object.keys(TYPE_LABELS) as FoodType[]).map((t) => (

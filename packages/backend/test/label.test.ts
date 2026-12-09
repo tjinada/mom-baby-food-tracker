@@ -59,4 +59,12 @@ describe('label photo reading', () => {
     await expect(readLabel(IMG)).rejects.toThrow(/took too long/);
     expect(f).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps the two columns of a formula tin apart: per 100 g is the powder, per 100 ml is the mixed formula', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => reply({ name: 'Rice Infant Formula', brand: 'Modilac', servingText: null, servingGrams: null, kcalPerServing: null, kcalPer100g: 504, kcalPer100ml: 68, isInfantFormula: true, form: 'powder', scoopGrams: null })));
+    const p = await readLabel(IMG);
+    expect(p).toMatchObject({ kcalPer100g: 504, kcalPer100ml: 68, category: 'formula', prep: 'powder' });
+    expect(p.kcalPerServing).toBeUndefined();
+    expect(p.servingGrams).toBeUndefined();
+  });
 });

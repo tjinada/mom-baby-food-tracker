@@ -322,6 +322,34 @@ await step('13f several label photos, and feedback while waiting', async () => {
   check('13f all four photos were sent and the form opens', (await dump()).labelImages === 4 && await has('Filled in from your label photos') && await p.getByLabel('Calories', { exact: true }).inputValue() === '120');
 });
 
+await step('13g a formula tin: powder and mixed figures are never swapped', async () => {
+  await fresh(); await api('POST', '/_seed', {}); await api('POST', '/_label', { tin: true }); await p.goto(B + '/foods'); await w(600);
+  await p.getByRole('button', { name: 'Scan a package' }).click(); await w(500);
+  const png = { name: 'label.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') };
+  await p.locator('input[data-label-input=one]').setInputFiles(png); await w(1200);
+  const d = p.getByRole('dialog');
+  const typeSel = d.locator('select').first();
+  check('13g opens as dry powder with the per 100 g figure', await typeSel.inputValue() === 'formula_powder' && await p.getByLabel('Calories per 100 g').inputValue() === '504', await typeSel.inputValue());
+  check('13g says the tin has two figures', await has('one figure for powder and another for mixed formula'));
+  await typeSel.selectOption('formula_prepared'); await w(300);
+  const v = [await p.getByLabel('Calories', { exact: true }).inputValue(), await p.getByLabel('Amount', { exact: true }).inputValue(), await p.getByLabel('Unit').inputValue()];
+  check('13g choosing prepared switches to 68 kcal per 100 ml, never 504', v.join('|') === '68|100|ml' && await has('= 68 kcal per 100 ml'), v.join('|'));
+  await typeSel.selectOption('formula_powder'); await w(300);
+  check('13g and back to 504 per 100 g for powder', await p.getByLabel('Calories per 100 g').inputValue() === '504');
+  await d.getByRole('button', { name: 'Add food', exact: true }).click(); await w(900);
+  let foods = (await dump()).foods;
+  const pw = foods.find(f => f.name === 'Modilac Rice Infant Formula');
+  check('13g powder saved at 504 kcal per 100 g', pw && pw.kcalPer100g === 504 && pw.prep === 'powder' && pw.category === 'formula', JSON.stringify(pw));
+  check('13g the mixed version is offered next, not saved by itself', await has('is saved as dry powder') && !foods.some(f => /Modilac.*mixed$/.test(f.name)) && await d.locator('input.input').first().inputValue() === 'Modilac Rice Infant Formula, mixed');
+  check('13g offered at 68 kcal per 100 ml', await d.locator('select').first().inputValue() === 'formula_prepared' && await p.getByLabel('Calories', { exact: true }).inputValue() === '68');
+  await d.getByRole('button', { name: 'Add food', exact: true }).click(); await w(900);
+  foods = (await dump()).foods;
+  const mx = foods.find(f => f.name === 'Modilac Rice Infant Formula, mixed');
+  check('13g mixed saved at 68 kcal per 100 ml', mx && Math.abs(mx.kcalPer100g - 68) < 1e-9 && mx.prep === 'prepared' && mx.density === 1, JSON.stringify(mx));
+  check('13g no third form is offered', await p.getByRole('dialog', { name: 'Add a food' }).count() === 0);
+  await api('POST', '/_label', {});
+});
+
 await step('14 camera unavailable', async () => {
   await p.goto(B + '/foods'); await w(600); await p.getByRole('button', { name: 'Scan a package' }).click(); await w(500);
   check('14 camera does not start by itself', await p.getByRole('button', { name: 'Scan with the camera' }).count() === 1);
