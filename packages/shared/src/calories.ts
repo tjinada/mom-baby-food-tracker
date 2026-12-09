@@ -1,30 +1,143 @@
-import type { Allergen, Food, ParsedLine, ResolvedLine, Unit } from './types.js';
+import type { Allergen, Food, FoodCategory, GramsSource, KcalBasis, ParsedLine, PrepState, ResolvedLine, Unit } from './types.js';
 import { VOLUME_ML } from './types.js';
 
 type CalorieFood = Pick<Food, 'kcalPer100g' | 'density' | 'gramsPer'>;
 
-/** Grams for an amount of a food, or undefined when the unit can't be converted for that food. */
-export function gramsFor(food: CalorieFood, qty: number, unit: Unit): number | undefined {
-  if (unit === 'g') return qty;
-  if (unit === 'kg') return qty * 1000;
+export interface GramsDetail {
+  grams: number;
+  /** Grams in one of the unit. */
+  gramsPerUnit: number;
+  source: GramsSource;
+  /** g/ml, when the weight came from a volume. */
+  density?: number;
+}
+
+/**
+ * Grams for an amount of a food, with where the conversion came from.
+ * Undefined when the unit can't be converted for that food: a volume needs the food's own density or a
+ * measured spoon/cup weight, and a count (scoop, pouch, piece) needs that food's own weight. Nothing is assumed.
+ */
+export function gramsDetail(food: CalorieFood, qty: number, unit: Unit): GramsDetail | undefined {
+  if (unit === 'g') return { grams: qty, gramsPerUnit: 1, source: 'weight' };
+  if (unit === 'kg') return { grams: qty * 1000, gramsPerUnit: 1000, source: 'weight' };
   const per = food.gramsPer?.[unit];
-  if (per !== undefined && per > 0) return qty * per;
+  if (per !== undefined && per > 0) return { grams: qty * per, gramsPerUnit: per, source: 'portion' };
   const ml = VOLUME_ML[unit];
-  if (ml !== undefined) {
-    // Prefer a measured tbsp/cup/tsp weight to derive density
-    const measured = (['tbsp', 'tsp', 'cup', 'ml'] as Unit[]).find((u) => food.gramsPer?.[u]);
-    const density = measured
-      ? (food.gramsPer[measured] as number) / (VOLUME_ML[measured] as number)
-      : food.density ?? 1;
-    return qty * ml * density;
+  if (ml === undefined) return undefined;
+  // Prefer a measured tbsp/cup/tsp weight to derive density
+  const measured = (['tbsp', 'tsp', 'cup', 'ml'] as Unit[]).find((u) => (food.gramsPer?.[u] ?? 0) > 0);
+  if (measured) {
+    const density = (food.gramsPer[measured] as number) / (VOLUME_ML[measured] as number);
+    return { grams: qty * ml * density, gramsPerUnit: ml * density, source: 'measured_density', density };
+  }
+  if (food.density !== undefined && food.density > 0) {
+    return { grams: qty * ml * food.density, gramsPerUnit: ml * food.density, source: 'density', density: food.density };
   }
   return undefined;
 }
 
-export function kcalFor(food: CalorieFood, qty: number, unit: Unit): { grams?: number; kcal?: number } {
-  const grams = gramsFor(food, qty, unit);
-  if (grams === undefined) return {};
-  return { grams: Math.round(grams * 10) / 10, kcal: Math.round(((grams * food.kcalPer100g) / 100) * 10) / 10 };
+/** Grams for an amount of a food, or undefined when the unit can't be converted for that food. */
+export function gramsFor(food: CalorieFood, qty: number, unit: Unit): number | undefined {
+  return gramsDetail(food, qty, unit)?.grams;
+}
+
+/** Calories for an amount of a food, at full precision. Round only when showing a number. */
+export function kcalFor(food: CalorieFood, qty: number, unit: Unit): { grams?: number; kcal?: number; basis?: KcalBasis } {
+  const d = gramsDetail(food, qty, unit);
+  if (!d) return {};
+  return {
+    grams: d.grams,
+    kcal: (d.grams * food.kcalPer100g) / 100,
+    basis: { kcalPer100g: food.kcalPer100g, gramsPerUnit: d.gramsPerUnit, gramsSource: d.source, ...(d.density !== undefined ? { density: d.density } : {}) },
+  };
+}
+
+/** Calories from a frozen basis (a logged item), so an old meal explains itself with the numbers used then. */
+export function kcalFromBasis(basis: KcalBasis, qty: number): { grams: number; kcal: number } {
+  const grams = qty * basis.gramsPerUnit;
+  return { grams, kcal: (grams * basis.kcalPer100g) / 100 };
+}
+
+export interface KcalExplanation {
+  /** Short steps in reading order, e.g. ["120 ml × 1.03 g/ml = 123.6 g", "123.6 g × 70 kcal per 100 g = 86.5 kcal"]. */
+  steps: string[];
+  kcal: number;
+  grams: number;
+}
+
+const n = (x: number, places = 2) => String(Math.round(x * 10 ** places) / 10 ** places);
+
+/** Plain steps showing how an amount became calories. `fraction` adds the share eaten as a last step. */
+export function explainKcal(basis: KcalBasis, qty: number, unit: Unit, fraction?: number): KcalExplanation {
+  const { grams, kcal } = kcalFromBasis(basis, qty);
+  const steps: string[] = [];
+  if (basis.gramsSource === 'weight') {
+    if (unit === 'kg') steps.push(`${n(qty)} kg = ${n(grams, 1)} g`);
+  } else if (basis.gramsSource === 'portion') {
+    steps.push(`${n(qty)} ${unit} × ${n(basis.gramsPerUnit)} g per ${unit} (this food's portion weight) = ${n(grams, 1)} g`);
+  } else {
+    const ml = qty * (VOLUME_ML[unit] ?? 1);
+    if (unit !== 'ml') steps.push(`${n(qty)} ${unit} = ${n(ml, 1)} ml`);
+    steps.push(
+      `${n(ml, 1)} ml × ${n(basis.density ?? basis.gramsPerUnit / (VOLUME_ML[unit] ?? 1))} g/ml (${basis.gramsSource === 'density' ? "this food's density" : "from this food's spoon or cup weight"}) = ${n(grams, 1)} g`
+    );
+  }
+  steps.push(`${n(grams, 1)} g × ${n(basis.kcalPer100g, 1)} kcal per 100 g = ${n(kcal, 1)} kcal`);
+  if (fraction !== undefined && fraction !== 1) steps.push(`${n(kcal, 1)} kcal × ${n(fraction * 100, 0)}% eaten = ${n(kcal * fraction, 1)} kcal`);
+  return { steps, kcal, grams };
+}
+
+// ---------------------------------------------------------------------------
+// Food kind: milk, formula (prepared or powder), solid
+// ---------------------------------------------------------------------------
+
+type KindFood = Pick<Food, 'name'> & Partial<Pick<Food, 'category' | 'prep' | 'estimated' | 'source' | 'aliases'>>;
+
+/** Milk, formula or solid. Uses the food's own setting, else its name (older foods have no setting). */
+export function foodCategory(food: KindFood): FoodCategory {
+  if (food.category) return food.category;
+  return categoryFromName(food.name);
+}
+export function categoryFromName(name: string): FoodCategory {
+  const s = name.toLowerCase();
+  if (/\b(breast ?milk|expressed milk|pumped milk|ebm)\b/.test(s)) return 'breast_milk';
+  if (/\bformula\b/.test(s)) return 'formula';
+  return 'solid';
+}
+
+const POWDER_WORDS = /\b(powder(ed)?|dry|scoops?)\b/;
+const PREPARED_WORDS = /\b(prepared|mixed|liquid|made|ready( to (feed|drink))?|bottle)\b/;
+
+/** Prepared or powder, for formula. Undefined when the food is not formula or does not say. */
+export function foodPrep(food: KindFood): PrepState | undefined {
+  if (foodCategory(food) !== 'formula') return undefined;
+  if (food.prep) return food.prep;
+  return prepFromText(food.name);
+}
+function prepFromText(text: string): PrepState | undefined {
+  const s = text.toLowerCase();
+  if (POWDER_WORDS.test(s)) return 'powder';
+  if (PREPARED_WORDS.test(s)) return 'prepared';
+  return undefined;
+}
+
+/** Generic values that are not from the family's own label: starter foods, unless marked otherwise. */
+export function isEstimatedFood(food: Partial<Pick<Food, 'estimated' | 'source'>>): boolean {
+  return food.estimated ?? food.source === 'builtin';
+}
+
+/**
+ * What a written formula line says about prepared versus powder.
+ * "ask" means it does not say: "3.5 tbsp formula" could be liquid or powder, which differ about eightfold
+ * in calories, so a person has to choose. A scoop is always powder; ml, L and fl oz are always liquid.
+ */
+export function formulaIntent(foodText: string, unit: Unit): PrepState | 'ask' | undefined {
+  if (categoryFromName(foodText) !== 'formula') return undefined;
+  const said = prepFromText(foodText);
+  if (said) return said;
+  if (unit === 'scoop') return 'powder';
+  if (unit === 'ml' || unit === 'l' || unit === 'oz') return 'prepared';
+  return 'ask';
 }
 
 // ---------------------------------------------------------------------------
@@ -74,6 +187,10 @@ export interface MatchableFood extends CalorieFood {
   name: string;
   aliases: string[];
   allergens: Allergen[];
+  category?: FoodCategory;
+  prep?: PrepState;
+  estimated?: boolean;
+  source?: Food['source'];
 }
 
 export function bestFoodMatch<F extends MatchableFood>(text: string, foods: F[]): { food?: F; score: number } {
@@ -92,15 +209,29 @@ export function bestFoodMatch<F extends MatchableFood>(text: string, foods: F[])
   return bestScore >= 0.5 ? { food: best, score: bestScore } : { score: bestScore };
 }
 
-/** Attach a food and calories to each parsed line. `overrides` pins a line index to a food id. */
+/**
+ * Attach a food and calories to each parsed line. `overrides` pins a line index to a food id.
+ * A formula line that does not say prepared or powder is left unmatched with problem "needs_prep".
+ */
 export function resolveLines<F extends MatchableFood>(
   lines: ParsedLine[],
   foods: F[],
   overrides: Record<number, string> = {}
 ): ResolvedLine[] {
-  return lines.map((line, i) => {
+  return lines.map((line, i): ResolvedLine => {
     const pinned = overrides[i] ? foods.find((f) => f._id === overrides[i]) : undefined;
-    const { food, score } = pinned ? { food: pinned, score: 1 } : bestFoodMatch(line.foodText, foods);
+    let food: F | undefined = pinned;
+    let score = pinned ? 1 : 0;
+    if (!pinned) {
+      const intent = formulaIntent(line.foodText, line.unit);
+      if (intent === 'ask') return { ...line, matchScore: 0, allergens: [], problem: 'needs_prep' as const };
+      // A formula line only ever matches a formula food in the state it names
+      const pool = intent ? foods.filter((f) => foodCategory(f) === 'formula' && foodPrep(f) === intent) : foods;
+      const m = bestFoodMatch(line.foodText, pool);
+      food = m.food ?? (intent && pool.length === 1 ? pool[0] : undefined);
+      score = m.score;
+      if (intent && !food && pool.length > 1) return { ...line, matchScore: score, allergens: [], problem: 'needs_prep' as const };
+    }
     if (!food) return { ...line, matchScore: score, allergens: [], problem: 'no_food' as const };
     const { grams, kcal } = kcalFor(food, line.qty, line.unit);
     return {
@@ -112,6 +243,10 @@ export function resolveLines<F extends MatchableFood>(
         density: food.density,
         gramsPer: food.gramsPer,
         allergens: food.allergens,
+        category: foodCategory(food),
+        prep: foodPrep(food),
+        estimated: isEstimatedFood(food),
+        source: food.source,
       },
       matchScore: score,
       grams,
@@ -126,4 +261,27 @@ export function resolveLines<F extends MatchableFood>(
 export function ageInMonths(birthDate: string | Date, at: Date = new Date()): number {
   const b = new Date(birthDate);
   return (at.getTime() - b.getTime()) / (1000 * 60 * 60 * 24 * 30.4375);
+}
+
+/** "10 months, 11 days" by the calendar, the way a parent would say it. */
+export function ageText(birthDate: string, at: Date = new Date()): string | undefined {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(birthDate);
+  if (!m) return undefined;
+  const b = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (b.getTime() > at.getTime()) return undefined;
+  // The same day of the month, or the month's last day when it is shorter (born on the 31st)
+  const anchorFor = (months: number) => {
+    const last = new Date(b.getFullYear(), b.getMonth() + months + 1, 0).getDate();
+    return new Date(b.getFullYear(), b.getMonth() + months, Math.min(b.getDate(), last));
+  };
+  let months = (at.getFullYear() - b.getFullYear()) * 12 + (at.getMonth() - b.getMonth());
+  let anchor = anchorFor(months);
+  if (anchor.getTime() > at.getTime()) {
+    months -= 1;
+    anchor = anchorFor(months);
+  }
+  const days = Math.floor((new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime() - anchor.getTime()) / 864e5);
+  const mo = months > 0 ? `${months} month${months === 1 ? '' : 's'}` : '';
+  const d = `${days} day${days === 1 ? '' : 's'}`;
+  return mo ? (days > 0 ? `${mo}, ${d}` : mo) : d;
 }

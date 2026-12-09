@@ -9,9 +9,9 @@ const NOTE = 'Typical value. Edit to match your product label.';
 
 export const BUILTIN_FOODS: FoodInput[] = [
   { name: 'Water', aliases: ['tap water', 'boiled water'], source: 'builtin', kcalPer100g: 0, density: 1, gramsPer: {}, allergens: [] },
-  { name: 'Breast milk', aliases: ['breastmilk', 'expressed milk', 'pumped milk', 'bm', 'ebm'], source: 'builtin', kcalPer100g: 70, density: 1.03, gramsPer: {}, allergens: [], notes: NOTE },
-  { name: 'Formula, mixed', aliases: ['formula', 'mixed formula', 'prepared formula', 'formula liquid', 'formula made'], source: 'builtin', kcalPer100g: 67, density: 1, gramsPer: {}, allergens: ['dairy'], notes: 'Prepared formula (powder already mixed with water). ' + NOTE },
-  { name: 'Formula powder', aliases: ['formula powder', 'powdered formula', 'dry formula', 'formula scoop'], source: 'builtin', kcalPer100g: 510, density: 0.55, gramsPer: { scoop: 8.7, tbsp: 8 }, allergens: ['dairy'], notes: 'Dry powder. Set kcal and scoop size from your tin. ' + NOTE },
+  { name: 'Breast milk', aliases: ['breastmilk', 'expressed milk', 'pumped milk', 'bm', 'ebm'], source: 'builtin', kcalPer100g: 70, density: 1.03, gramsPer: {}, allergens: [], category: 'breast_milk', notes: 'Typical value for mature breast milk. Real milk varies from feed to feed.' },
+  { name: 'Formula, mixed', aliases: ['formula', 'mixed formula', 'prepared formula', 'formula liquid', 'formula made'], source: 'builtin', kcalPer100g: 67, density: 1, gramsPer: {}, allergens: ['dairy'], category: 'formula', prep: 'prepared', notes: 'Prepared formula (powder already mixed with water). ' + NOTE },
+  { name: 'Formula powder', aliases: ['formula powder', 'powdered formula', 'dry formula', 'formula scoop'], source: 'builtin', kcalPer100g: 510, density: 0.55, gramsPer: { scoop: 8.7, tbsp: 8 }, allergens: ['dairy'], category: 'formula', prep: 'powder', notes: 'Dry powder. Set kcal and scoop size from your tin. ' + NOTE },
   { name: 'Rice cereal, infant, dry', aliases: ['rice cereal', 'baby rice cereal', 'infant rice cereal'], source: 'builtin', kcalPer100g: 400, gramsPer: { tbsp: 3.75 }, allergens: [], notes: NOTE },
   { name: 'Barley cereal, infant, dry', aliases: ['barley cereal', 'baby barley cereal'], source: 'builtin', kcalPer100g: 390, gramsPer: { tbsp: 3.75 }, allergens: ['gluten'], notes: NOTE },
   { name: 'Oat cereal, infant, dry', aliases: ['oat cereal', 'oatmeal cereal', 'baby oatmeal', 'infant oatmeal'], source: 'builtin', kcalPer100g: 400, gramsPer: { tbsp: 3.75 }, allergens: [], notes: NOTE },

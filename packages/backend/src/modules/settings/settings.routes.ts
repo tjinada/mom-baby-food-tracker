@@ -12,6 +12,7 @@ const updateSchema = z
     birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('')),
     sex: z.enum(['male', 'female']).optional(),
     dailyKcalTarget: z.number().min(0).max(5000),
+    showKcalTarget: z.boolean(),
     nursingKcalPerMinute: z.number().min(0).max(50),
     reactionWindowHours: z.object({ min: z.number().min(0).max(72), max: z.number().min(1).max(168) }),
   })

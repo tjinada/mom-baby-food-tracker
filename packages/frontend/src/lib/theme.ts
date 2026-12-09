@@ -13,7 +13,7 @@ export function getTheme(): ThemeChoice {
 export function applyTheme(choice: ThemeChoice = getTheme()) {
   const dark = choice === 'dark' || (choice === 'system' && media().matches);
   document.documentElement.classList.toggle('dark', dark);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0f172a' : '#0284c7');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#080d19' : '#f4f7fb');
 }
 
 /** Keep following the phone's setting while the choice is "system". */

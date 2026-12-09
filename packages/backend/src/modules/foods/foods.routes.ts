@@ -16,9 +16,15 @@ const foodSchema = z.object({
   name: z.string().trim().min(1).max(120),
   aliases: z.array(z.string().trim().min(1).max(80)).max(20).default([]),
   kcalPer100g: z.number().min(0).max(1000),
-  density: z.number().positive().max(3).optional(),
+  density: z.number().positive().max(3).nullable().optional(),
   gramsPer: gramsPerSchema,
   allergens: z.array(z.enum(ALLERGENS)).optional(),
+  allergensReviewed: z.boolean().optional(),
+  category: z.enum(['breast_milk', 'formula', 'solid']).optional(),
+  prep: z.enum(['prepared', 'powder']).nullable().optional(),
+  estimated: z.boolean().optional(),
+  favorite: z.boolean().optional(),
+  label: z.object({ kcal: z.number().min(0).max(10000), qty: z.number().positive().max(100000), unit: z.enum(UNITS), grams: z.number().positive().max(100000).optional() }).nullable().optional(),
   notes: z.string().max(500).optional(),
   barcode: z.string().regex(/^\d{6,14}$/).transform(normalizeBarcode).optional(),
   source: z.enum(['custom', 'barcode']).optional(),
@@ -53,7 +59,7 @@ router.post(
   '/',
   validateBody(foodSchema),
   asyncHandler(async (req, res) => {
-    const body = req.body as z.infer<typeof foodSchema>;
+    const body = Object.fromEntries(Object.entries(req.body as z.infer<typeof foodSchema>).filter(([, v]) => v !== null)) as z.infer<typeof foodSchema>;
     const food = await FoodModel.create({
       ...body,
       source: body.source ?? 'custom',
@@ -67,7 +73,15 @@ router.put(
   '/:id',
   validateBody(foodSchema.partial()),
   asyncHandler(async (req, res) => {
-    const food = await FoodModel.findByIdAndUpdate(req.params.id, { $set: req.body }, { new: true, runValidators: true }).lean();
+    // null clears an optional field; density left out of a full save clears it too
+    const set: Record<string, unknown> = {};
+    const unset: Record<string, 1> = {};
+    for (const [k, v] of Object.entries(req.body)) {
+      if (v === null) unset[k] = 1;
+      else set[k] = v;
+    }
+    const update = Object.keys(unset).length ? { $set: set, $unset: unset } : { $set: set };
+    const food = await FoodModel.findByIdAndUpdate(req.params.id, update, { new: true, runValidators: true }).lean();
     if (!food) throw NotFoundError('Food not found');
     sendSuccess(res, food);
   })
@@ -113,6 +127,18 @@ router.get(
     const q = String(req.query.q ?? '').trim();
     if (!q) return sendSuccess(res, []);
     sendSuccess(res, await searchUsda(q));
+  })
+);
+
+// Look at one USDA food before deciding to import it. Reads only: nothing is saved.
+router.get(
+  '/usda/:fdcId',
+  asyncHandler(async (req, res) => {
+    const fdcId = Number(req.params.fdcId);
+    if (!Number.isInteger(fdcId) || fdcId <= 0) throw BadRequestError('Not a USDA food id');
+    const existing = await FoodModel.findOne({ fdcId }).lean();
+    const usda = await getUsdaFood(fdcId);
+    sendSuccess(res, { fdcId, ...usda, allergens: guessAllergens(usda.name), alreadyImported: existing ? String(existing._id) : undefined });
   })
 );
 

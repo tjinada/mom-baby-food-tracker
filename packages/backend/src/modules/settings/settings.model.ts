@@ -8,6 +8,7 @@ const SettingsSchema = new Schema<Settings & { key: string }>(
     birthDate: { type: String },
     sex: { type: String, enum: ['male', 'female'] },
     dailyKcalTarget: { type: Number, default: 850 },
+    showKcalTarget: { type: Boolean, default: true },
     nursingKcalPerMinute: { type: Number, default: 5 },
     reactionWindowHours: {
       min: { type: Number, default: 2 },

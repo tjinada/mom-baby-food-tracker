@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { DaySummary, Entry, Food, Growth, Reaction, SavedMeal, Settings } from '@mbft/shared';
+import type { DaySummary, Entry, Food, Growth, RangeDay, Reaction, SavedMeal, Settings } from '@mbft/shared';
 import { apiGet } from './client';
 import { send } from '@/lib/offlineQueue';
 import { dayRange } from '@/lib/dates';
@@ -10,6 +10,8 @@ export const keys = {
   saved: ['saved-meals'] as const,
   day: (d: string) => ['day', d] as const,
   days: ['days'] as const,
+  entries: ['entries'] as const,
+  reactions: ['reactions'] as const,
   entry: (id: string) => ['entry', id] as const,
   growth: ['growth'] as const,
 };
@@ -35,23 +37,57 @@ export function useDay(date: string) {
   });
 }
 
-export function useLastDays(days = 7) {
+export interface RangeData {
+  target: number;
+  showTarget: boolean;
+  from: string;
+  to: string;
+  days: RangeDay[];
+}
+/** Per-day totals for the `days` local days ending on `end` (YYYY-MM-DD, default today). */
+export function useRange(days: number, end?: string) {
   return useQuery({
-    queryKey: [...keys.days, days],
-    queryFn: () =>
-      apiGet<{ target: number; days: Array<{ date: string; kcal: number }> }>('/summary/days', {
-        days,
-        tzOffset: new Date().getTimezoneOffset(),
-      }),
+    queryKey: [...keys.days, days, end ?? 'today'],
+    queryFn: () => apiGet<RangeData>('/summary/range', { days, tzOffset: new Date().getTimezoneOffset(), ...(end ? { end } : {}) }),
     staleTime: 30_000,
   });
 }
 
-export function useLookback(at: string) {
+/** Entries of the last `days` days, newest first: for recent amounts, recent foods and shortcuts. */
+export function useRecentEntries(days = 14) {
   return useQuery({
-    queryKey: ['lookback', at],
-    queryFn: () => apiGet<{ window: { min: number; max: number }; entries: Entry[] }>('/reactions/lookback', { at }),
+    queryKey: [...keys.entries, 'recent', days],
+    queryFn: () => apiGet<Entry[]>('/entries', { from: new Date(Date.now() - days * 864e5).toISOString(), to: new Date(Date.now() + 864e5).toISOString() }),
+    staleTime: 30_000,
   });
+}
+
+export function useEntriesBetween(from: Date, to: Date, enabled = true) {
+  return useQuery({
+    queryKey: [...keys.entries, from.toISOString(), to.toISOString()],
+    queryFn: () => apiGet<Entry[]>('/entries', { from: from.toISOString(), to: to.toISOString() }),
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function useReactions(from: Date, to: Date) {
+  return useQuery({
+    queryKey: [...keys.reactions, from.toISOString(), to.toISOString()],
+    queryFn: () => apiGet<Reaction[]>('/reactions', { from: from.toISOString(), to: to.toISOString() }),
+    staleTime: 30_000,
+  });
+}
+
+export interface Lookback {
+  window: { min: number; max: number };
+  from: string;
+  to: string;
+  /** Everything logged from the far edge of the window up to the reaction, newest first. */
+  entries: Entry[];
+}
+export function useLookback(at: string, enabled = true) {
+  return useQuery({ queryKey: ['lookback', at], queryFn: () => apiGet<Lookback>('/reactions/lookback', { at }), enabled });
 }
 
 /** Generic write that works offline; refreshes the day views afterwards. */
@@ -64,7 +100,7 @@ export function useWrite<TBody = unknown, TResult = unknown>(
   return useMutation({
     mutationFn: (body: TBody) => send<TResult>(method, typeof url === 'function' ? url(body) : url, method === 'delete' ? undefined : body),
     onSuccess: () => {
-      for (const k of [['day'], keys.days, ...invalidate]) qc.invalidateQueries({ queryKey: k as unknown[] });
+      for (const k of [['day'], keys.days, keys.entries, keys.reactions, ['lookback'], ...invalidate]) qc.invalidateQueries({ queryKey: k as unknown[] });
     },
   });
 }

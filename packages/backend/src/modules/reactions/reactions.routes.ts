@@ -9,12 +9,19 @@ import { getSettings } from '../settings/settings.model.js';
 
 const router: RouterType = Router();
 
-const reactionSchema = z.object({
-  time: z.string().datetime({ offset: true }),
-  types: z.array(z.enum(REACTION_TYPES)).min(1),
-  severity: z.number().int().min(1).max(5),
-  notes: z.string().max(1000).optional(),
-});
+const reactionSchema = z
+  .object({
+    time: z.string().datetime({ offset: true }),
+    types: z.array(z.enum(REACTION_TYPES)).min(1, 'Pick at least one symptom'),
+    // Required: there is no default, so a reaction is never saved with a severity nobody chose
+    severity: z.number().int().min(1).max(5),
+    otherText: z.string().trim().max(200).optional(),
+    endTime: z.string().datetime({ offset: true }).optional(),
+    notes: z.string().max(1000).optional(),
+    clientId: z.string().min(8).max(80).optional(),
+  })
+  .refine((r) => !r.types.includes('other') || !!r.otherText, { message: 'Describe what "Other" was', path: ['otherText'] })
+  .refine((r) => !r.endTime || new Date(r.endTime) >= new Date(r.time), { message: 'The end time is before the start', path: ['endTime'] });
 
 router.get(
   '/',
@@ -32,9 +39,10 @@ router.get(
     const at = req.query.at ? new Date(String(req.query.at)) : new Date();
     const { reactionWindowHours: w } = await getSettings();
     const from = new Date(at.getTime() - w.max * 36e5);
-    const to = new Date(at.getTime() - w.min * 36e5);
-    const entries = await EntryModel.find({ kind: 'meal', time: { $gte: from, $lte: to } }).sort({ time: -1 }).lean();
-    sendSuccess(res, { from, to, window: w, entries });
+    // Everything logged from the far edge of the window up to the reaction, feeds included. The app marks what
+    // falls inside the window and shows the excluded recent part separately, so nothing is hidden silently.
+    const entries = await EntryModel.find({ time: { $gte: from, $lte: at } }).sort({ time: -1 }).lean();
+    sendSuccess(res, { from, to: at, windowTo: new Date(at.getTime() - w.min * 36e5), window: w, entries });
   })
 );
 
@@ -51,6 +59,10 @@ router.post(
   '/',
   validateBody(reactionSchema),
   asyncHandler(async (req, res) => {
+    if (req.body.clientId) {
+      const existing = await ReactionModel.findOne({ clientId: req.body.clientId }).lean();
+      if (existing) return sendSuccess(res, existing);
+    }
     // A vomiting reaction starts with its first episode, so the count is right from the first tap
     const episodes = req.body.types.includes('vomiting') ? [{ time: req.body.time }] : [];
     sendCreated(res, (await ReactionModel.create({ ...req.body, episodes })).toObject());
@@ -61,9 +73,16 @@ router.put(
   '/:id',
   validateBody(reactionSchema),
   asyncHandler(async (req, res) => {
-    const { notes, ...rest } = req.body;
-    // Clearing the notes box must remove the old notes
-    const update = notes ? { $set: { ...rest, notes } } : { $set: rest, $unset: { notes: 1 } };
+    const { notes, otherText, endTime, clientId: _clientId, ...rest } = req.body;
+    void _clientId;
+    // Clearing a box must remove the old value
+    const set: Record<string, unknown> = { ...rest };
+    const unset: Record<string, 1> = {};
+    for (const [k, v] of Object.entries({ notes, otherText, endTime })) {
+      if (v) set[k] = v;
+      else unset[k] = 1;
+    }
+    const update = Object.keys(unset).length ? { $set: set, $unset: unset } : { $set: set };
     const r = await ReactionModel.findByIdAndUpdate(req.params.id, update, { new: true }).lean();
     if (!r) throw NotFoundError('Reaction not found');
     sendSuccess(res, r);

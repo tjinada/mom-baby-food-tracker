@@ -46,7 +46,7 @@ describe('parseMealText', () => {
   });
 
   it('parses the morning bowl and works out calories', () => {
-    const text = '1 tbsp rice cereal\n3.5 tbsp formula\n1 tbsp almond butter\n1 tbsp water\n1 tbsp banana puree';
+    const text = '1 tbsp rice cereal\n3.5 tbsp prepared formula\n1 tbsp almond butter\n1 tbsp water\n1 tbsp banana puree';
     const resolved = resolveLines(parseMealText(text), foods);
     expect(resolved.map((r) => r.food?.name)).toEqual([
       'Rice cereal, infant, dry',

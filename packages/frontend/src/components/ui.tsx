@@ -1,109 +1,234 @@
-import { useEffect, type ReactNode } from 'react';
+import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
-import { ChevronLeft, X } from 'lucide-react';
+import { AlertCircle, Check, ChevronDown, ChevronLeft, HelpCircle, X } from 'lucide-react';
 import type { Allergen } from '@mbft/shared';
 import { allergenLabel } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { useModal } from './modal';
 
-export function PageHeader({ title, back, right }: { title: string; back?: string | true; right?: ReactNode }) {
+export function PageHeader({ title, subtitle, back, right }: { title: string; subtitle?: ReactNode; back?: string | true; right?: ReactNode }) {
   const navigate = useNavigate();
   return (
-    <header className="flex items-center gap-2 pt-[max(1rem,env(safe-area-inset-top))] pb-2">
+    <header className="flex items-center gap-1 pt-[max(1rem,env(safe-area-inset-top))] pb-1">
       {back &&
         (typeof back === 'string' ? (
-          <Link to={back} aria-label="Back" className="-ml-2 flex h-11 w-11 items-center justify-center rounded-xl text-slate-900 hover:bg-slate-100">
+          <Link to={back} aria-label="Back" className="icon-btn -ml-2.5 text-slate-900">
             <ChevronLeft className="h-6 w-6" />
           </Link>
         ) : (
-          <button type="button" onClick={() => navigate(-1)} aria-label="Back" className="-ml-2 flex h-11 w-11 items-center justify-center rounded-xl text-slate-900 hover:bg-slate-100">
+          <button type="button" onClick={() => navigate(-1)} aria-label="Back" className="icon-btn -ml-2.5 text-slate-900">
             <ChevronLeft className="h-6 w-6" />
           </button>
         ))}
-      <h1 className="flex-1 text-xl font-bold">{title}</h1>
+      <div className="min-w-0 flex-1">
+        <h1 className="text-[22px] font-bold leading-tight tracking-tight">{title}</h1>
+        {subtitle && <p className="text-[13px] text-slate-600">{subtitle}</p>}
+      </div>
       {right}
     </header>
   );
 }
 
-export function AllergenChips({ allergens, className }: { allergens: Allergen[]; className?: string }) {
+/** Allergen tags. `tone` separates a guess from something a person confirmed; the text says which, not only the colour. */
+export function AllergenChips({ allergens, className, tone = 'plain' }: { allergens: Allergen[]; className?: string; tone?: 'plain' | 'inferred' | 'confirmed' }) {
   if (!allergens?.length) return null;
   return (
     <span className={cn('inline-flex flex-wrap gap-1', className)}>
       {allergens.map((a) => (
-        <span key={a} className="chip bg-mom-100 text-mom-700">
+        <span key={a} className={cn('chip', tone === 'inferred' ? 'border border-dashed border-momc/70 text-mom-700' : 'bg-mom-100 text-mom-700')}>
+          {tone === 'confirmed' && <Check className="h-3 w-3" aria-hidden />}
           {allergenLabel(a)}
+          {tone === 'inferred' && <span className="sr-only"> (guessed)</span>}
         </span>
       ))}
     </span>
   );
 }
 
-export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    // Stop the page behind from scrolling while the sheet is open
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [open, onClose]);
+/** Bottom sheet on a phone, centred dialog on a wide screen. Focus handling comes from useModal. */
+export function Sheet({ open, onClose, title, subtitle, children }: { open: boolean; onClose: () => void; title: string; subtitle?: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useModal(open, ref, onClose);
   if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title}>
-      <button type="button" aria-label="Close" className="absolute inset-0 bg-black/50" onClick={onClose} />
-      <div className="relative max-h-[90dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:rounded-3xl">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-lg font-bold">{title}</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-slate-100">
+  return createPortal(
+    <div ref={ref} className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div aria-hidden className="fade-in absolute inset-0 bg-black/60" onClick={onClose} />
+      <div className="sheet-in relative max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl bg-surface px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-2 ring-1 ring-slate-200 sm:rounded-3xl">
+        <div aria-hidden className="mx-auto mb-1 h-1 w-10 rounded-full bg-slate-300 sm:hidden" />
+        <div className="sticky top-0 z-10 -mx-5 mb-2 flex items-start justify-between gap-2 bg-surface px-5 pt-1">
+          <div className="min-w-0 py-2">
+            <h2 id={titleId} data-modal-title tabIndex={-1} className="text-lg font-bold leading-snug outline-none">
+              {title}
+            </h2>
+            {subtitle && <p className="text-[13px] text-slate-600">{subtitle}</p>}
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="icon-btn -mr-2.5">
             <X className="h-5 w-5" />
           </button>
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
+/**
+ * One choice out of a few. A radio group to assistive technology: arrow keys move, one option is checked.
+ * `value` may be undefined for "nothing chosen yet".
+ */
 export function Segmented<T extends string | number>({
   options,
   value,
   onChange,
   cols,
+  label,
+  invalid,
 }: {
-  options: Array<{ value: T; label: string }>;
-  value: T;
+  options: Array<{ value: T; label: ReactNode; hint?: string; ariaLabel?: string }>;
+  value: T | undefined;
   onChange: (v: T) => void;
   cols?: number;
+  label: string;
+  invalid?: boolean;
 }) {
+  const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  const current = options.findIndex((o) => o.value === value);
+  const onKey = (e: KeyboardEvent, i: number) => {
+    const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    const next = (i + d + options.length) % options.length;
+    onChange(options[next].value);
+    refs.current[next]?.focus();
+  };
   return (
-    <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${cols ?? options.length}, minmax(0, 1fr))` }}>
-      {options.map((o) => (
-        <button key={String(o.value)} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)} className={o.value === value ? 'seg-on' : 'seg'}>
-          {o.label}
-        </button>
-      ))}
+    <div role="radiogroup" aria-label={label} aria-invalid={invalid || undefined} className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${cols ?? options.length}, minmax(0, 1fr))` }}>
+      {options.map((o, i) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={String(o.value)}
+            ref={(el) => (refs.current[i] = el)}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            aria-label={o.ariaLabel}
+            tabIndex={on || (current < 0 && i === 0) ? 0 : -1}
+            onClick={() => onChange(o.value)}
+            onKeyDown={(e) => onKey(e, i)}
+            className={cn(on ? 'seg-on' : 'seg', o.hint && 'flex flex-col items-center justify-center py-1.5 leading-tight', invalid && !on && 'ring-red-500')}
+          >
+            <span>{o.label}</span>
+            {o.hint && <span className={cn('text-xs font-normal', on ? 'text-white/90' : 'text-slate-600')}>{o.hint}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }
 
-export function ErrorText({ children }: { children?: ReactNode }) {
-  if (!children) return null;
-  return <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800">{children}</p>;
+/** Underlined tab bar inside a pill, as in the mockups. Same radio semantics as Segmented. */
+export function Tabs<T extends string>({ options, value, onChange, label }: { options: Array<{ value: T; label: string }>; value: T; onChange: (v: T) => void; label: string }) {
+  return (
+    <div className="rounded-2xl bg-surface p-1 ring-1 ring-slate-200">
+      <Segmented options={options} value={value} onChange={onChange} label={label} />
+    </div>
+  );
 }
 
-export function Spinner() {
-  return <div className="mx-auto my-10 h-8 w-8 animate-spin rounded-full border-4 border-primary-200 border-t-primary-600" aria-label="Loading" />;
+export function ErrorText({ children, id }: { children?: ReactNode; id?: string }) {
+  if (!children) return null;
+  return (
+    <p id={id} role="alert" className="flex items-start gap-2 rounded-xl bg-red-50 px-3 py-2.5 text-sm text-red-800">
+      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+/** Small inline message under a field. */
+export function FieldError({ children, id }: { children?: ReactNode; id?: string }) {
+  if (!children) return null;
+  return (
+    <span id={id} role="alert" className="text-[13px] font-medium text-red-700">
+      {children}
+    </span>
+  );
+}
+
+export function Spinner({ label = 'Loading' }: { label?: string }) {
+  return (
+    <div role="status" className="my-8 flex flex-col items-center gap-2 text-[13px] text-slate-600">
+      <div className="h-7 w-7 animate-spin rounded-full border-[3px] border-slate-200 border-t-primary-400" aria-hidden />
+      <span>{label}…</span>
+    </div>
+  );
+}
+
+/** Grey blocks the size of the content that is loading, so the page does not jump when it arrives. */
+export function Skeleton({ className }: { className?: string }) {
+  return <div aria-hidden className={cn('skeleton', className)} />;
+}
+
+export function EmptyState({ icon, title, children, actions }: { icon?: ReactNode; title: string; children?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="card flex flex-col items-center gap-2 px-5 py-6 text-center">
+      {icon && <span className="tile text-slate-500">{icon}</span>}
+      <p className="text-[15px] font-semibold">{title}</p>
+      {children && <p className="hint max-w-xs">{children}</p>}
+      {actions && <div className="mt-1 flex flex-wrap justify-center gap-2">{actions}</div>}
+    </div>
+  );
 }
 
 /** Keeps the main action in reach: sticks just above the bottom menu while the form scrolls. */
 export function StickyActions({ children }: { children: ReactNode }) {
   return (
-    <div className="sticky bottom-[calc(3.5rem+1px+max(0.25rem,calc(env(safe-area-inset-bottom)-1rem)))] z-30 -mx-5 flex gap-2 border-t border-slate-200 bg-slate-50/95 px-5 py-3 backdrop-blur">
+    <div className="no-print sticky bottom-[calc(4rem+1px+max(0.25rem,calc(env(safe-area-inset-bottom)-1rem)))] z-30 -mx-5 mt-auto flex gap-2 border-t border-slate-200 bg-slate-50/95 px-5 py-3 backdrop-blur">
       {children}
     </div>
+  );
+}
+
+/** A section that opens on tap ("How calculated", "Advanced"). Native details: works with a keyboard and a screen reader. */
+export function Disclosure({ summary, children, className, defaultOpen }: { summary: ReactNode; children: ReactNode; className?: string; defaultOpen?: boolean }) {
+  return (
+    <details className={cn('group', className)} open={defaultOpen}>
+      <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 text-[13px] font-medium text-primary-700 [&::-webkit-details-marker]:hidden">
+        <span className="flex items-center gap-1.5">{summary}</span>
+        <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden />
+      </summary>
+      {children}
+    </details>
+  );
+}
+
+/** "Estimate", "Incomplete" and similar: a word in a pill, never colour alone. */
+export function Badge({ children, tone = 'neutral', icon }: { children: ReactNode; tone?: 'neutral' | 'warn' | 'ok' | 'info'; icon?: ReactNode }) {
+  const tones = { neutral: 'bg-elevated text-slate-700', warn: 'bg-amber-100 text-amber-900', ok: 'bg-ok/15 text-ok', info: 'bg-primary-100 text-primary-800' };
+  return (
+    <span className={cn('chip shrink-0', tones[tone])}>
+      {icon}
+      {children}
+    </span>
+  );
+}
+export const UnknownBadge = ({ count }: { count?: number }) => (
+  <Badge tone="warn" icon={<HelpCircle className="h-3 w-3" aria-hidden />}>
+    {count && count > 1 ? `${count} unknown` : 'Incomplete'}
+  </Badge>
+);
+
+export function Field({ label, hint, error, children, className }: { label: ReactNode; hint?: ReactNode; error?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <label className={cn('label flex flex-col gap-1.5', className)}>
+      <span>{label}</span>
+      {children}
+      {hint && !error && <span className="text-[13px] font-normal text-slate-600">{hint}</span>}
+      <FieldError>{error}</FieldError>
+    </label>
   );
 }

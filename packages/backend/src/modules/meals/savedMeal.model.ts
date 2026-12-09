@@ -8,6 +8,9 @@ const SavedMealSchema = new Schema<Omit<SavedMeal, '_id'>>(
     text: { type: String, required: true },
     useCount: { type: Number, default: 0 },
     lastUsedAt: { type: Date },
+    yield: { type: new Schema({ qty: Number, unit: String }, { _id: false }) },
+    pins: { type: Schema.Types.Mixed },
+    favorite: { type: Boolean },
   },
   { versionKey: false, timestamps: true }
 );

@@ -23,7 +23,7 @@ beforeEach(async () => {
   await seedBuiltinFoods();
 });
 
-const MORNING = '1 tbsp rice cereal\n3.5 tbsp formula\n1 tbsp almond butter\n1 tbsp water\n1 tbsp banana puree';
+const MORNING = '1 tbsp rice cereal\n3.5 tbsp prepared formula\n1 tbsp almond butter\n1 tbsp water\n1 tbsp banana puree';
 
 describe('API', () => {
   it('defaults settings to an 850 kcal target', async () => {
@@ -68,12 +68,15 @@ describe('API', () => {
     expect(entry.body.data.items[0].kcal).toBeCloseTo(98.2, 0);
     expect(entry.body.data.items[2]).toMatchObject({ kcal: 20, manualKcal: true });
     expect(entry.body.data.totalKcal).toBeCloseTo((98.2 + 20) / 2, 0);
+    expect(entry.body.data.kcalStatus).toBe('complete');
     expect(entry.body.data.allergens).toEqual(['tree_nut']);
 
-    await request(app)
+    // Direct nursing is recorded without calories: minutes are never converted
+    const nursing = await request(app)
       .post('/api/entries')
       .send({ who: 'baby', kind: 'nursing', time, nursing: { side: 'left', minutes: 10 } })
       .expect(201);
+    expect(nursing.body.data).toMatchObject({ totalKcal: 0, kcalStatus: 'unknown' });
     await request(app)
       .post('/api/entries')
       .send({ who: 'mom', kind: 'meal', time, items: [{ raw: 'tofu stir fry', foodName: 'tofu stir fry', qty: 1, unit: 'serving' }] })
@@ -82,8 +85,8 @@ describe('API', () => {
     const from = new Date(Date.now() - 864e5).toISOString();
     const to = new Date(Date.now() + 864e5).toISOString();
     const day = await request(app).get('/api/summary/day').query({ from, to }).expect(200);
-    expect(day.body.data.babyKcalNursing).toBe(50);
-    expect(day.body.data.babyKcal).toBe(Math.round((98.2 + 20) / 2 + 50));
+    expect(day.body.data.babyKcal).toBe(Math.round((98.2 + 20) / 2));
+    expect(day.body.data.totals).toMatchObject({ status: 'partial', nursingSessions: 1, unknownItems: 1 });
     const mom = day.body.data.entries.find((e: { who: string }) => e.who === 'mom');
     expect(mom.allergens).toContain('soy');
   });
@@ -104,6 +107,42 @@ describe('API', () => {
       .expect(201);
     const lb = await request(app).get('/api/reactions/lookback').expect(200);
     expect(lb.body.data.entries).toHaveLength(1);
+  });
+
+  it('refuses a baby meal with unknown calories until it is acknowledged', async () => {
+    const body = { who: 'baby', kind: 'meal', time: new Date().toISOString(), items: [{ raw: '1 tbsp zzz', foodName: 'zzz', qty: 1, unit: 'tbsp' }] };
+    const refused = await request(app).post('/api/entries').send(body).expect(400);
+    expect(refused.body.message).toMatch(/no calories yet/);
+    const saved = await request(app).post('/api/entries').send({ ...body, acknowledgeUnknown: true }).expect(201);
+    expect(saved.body.data).toMatchObject({ totalKcal: 0, kcalStatus: 'unknown', unknownCount: 1 });
+  });
+
+  it('stores a repeated save once', async () => {
+    const body = { who: 'mom', kind: 'meal', time: new Date().toISOString(), clientId: 'client-id-0001', items: [{ raw: 'toast', foodName: 'toast', qty: 1, unit: 'serving' }] };
+    const a = await request(app).post('/api/entries').send(body).expect(201);
+    const b = await request(app).post('/api/entries').send(body).expect(200);
+    expect(b.body.data._id).toBe(a.body.data._id);
+    const all = await request(app).get('/api/entries').expect(200);
+    expect(all.body.data).toHaveLength(1);
+  });
+
+  it('keeps logged calories when a food changes and the entry is edited without touching that line', async () => {
+    const foods = (await request(app).get('/api/foods')).body.data as Array<{ _id: string; name: string }>;
+    const ab = foods.find((f) => f.name === 'Almond butter')!;
+    const body = { who: 'baby', kind: 'meal', time: new Date().toISOString(), items: [{ raw: '1 tbsp almond butter', foodId: ab._id, foodName: ab.name, qty: 1, unit: 'tbsp' }] };
+    const first = await request(app).post('/api/entries').send(body).expect(201);
+    await request(app).put(`/api/foods/${ab._id}`).send({ kcalPer100g: 700 }).expect(200);
+    const edited = await request(app).put(`/api/entries/${first.body.data._id}`).send({ ...body, notes: 'ate well' }).expect(200);
+    expect(edited.body.data.totalKcal).toBeCloseTo(98.24, 1);
+    const refreshed = await request(app).put(`/api/entries/${first.body.data._id}`).send({ ...body, refreshBasis: true }).expect(200);
+    expect(refreshed.body.data.totalKcal).toBeCloseTo(112, 1);
+  });
+
+  it('refuses a reaction with no severity, and "Other" with no description', async () => {
+    const time = new Date().toISOString();
+    await request(app).post('/api/reactions').send({ time, types: ['rash'] }).expect(400);
+    await request(app).post('/api/reactions').send({ time, types: ['other'], severity: 2 }).expect(400);
+    await request(app).post('/api/reactions').send({ time, types: ['other'], severity: 2, otherText: 'hiccups for an hour' }).expect(201);
   });
 
   it('saves and lists meals, and creates custom foods with guessed allergens', async () => {

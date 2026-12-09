@@ -12,6 +12,12 @@ const FoodSchema = new Schema<Omit<Food, '_id'>>(
     density: { type: Number, min: 0 },
     gramsPer: { type: Schema.Types.Mixed, default: {} },
     allergens: { type: [String], enum: ALLERGENS, default: [] },
+    allergensReviewed: { type: Boolean },
+    category: { type: String, enum: ['breast_milk', 'formula', 'solid'] },
+    prep: { type: String, enum: ['prepared', 'powder'] },
+    estimated: { type: Boolean },
+    favorite: { type: Boolean },
+    label: { type: new Schema({ kcal: Number, qty: Number, unit: String, grams: Number }, { _id: false }) },
     notes: { type: String },
   },
   { versionKey: false, timestamps: true, minimize: false }

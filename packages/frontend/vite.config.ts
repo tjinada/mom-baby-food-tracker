@@ -15,7 +15,7 @@ export default defineConfig({
         name: 'Mom & Baby Food Tracker',
         short_name: 'Baby Food',
         description: 'Track food, reactions and calories for mom and baby',
-        theme_color: '#0284c7',
+        theme_color: '#0369a1',
         background_color: '#f8fafc',
         display: 'standalone',
         orientation: 'portrait-primary',

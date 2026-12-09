@@ -2,14 +2,24 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Design tokens. Every colour in the app comes from these variables, so light and dark use the same
+ * components and only the values change. Slots, by use:
+ *   slate-50   page background          slate-100  inset / hover / hairline dividers
+ *   slate-200  card borders             slate-300  input borders
+ *   slate-400  placeholders             slate-500+ secondary to primary text
+ *   surface    cards, sheets, nav       elevated   controls sitting on a card
+ *   primary-600 button fill (white text, 5.9:1)   primary-700 accent text and icons
+ *   milk / solid / formula / momc / rx / ok   what an entry is, always paired with an icon or a label
+ */
 @layer base {
   :root {
-    --c-slate-50: 248 250 252;
-    --c-slate-100: 241 245 249;
-    --c-slate-200: 226 232 240;
-    --c-slate-300: 203 213 225;
-    --c-slate-400: 148 163 184;
-    --c-slate-500: 100 116 139;
+    --c-slate-50: 244 247 251;
+    --c-slate-100: 236 241 247;
+    --c-slate-200: 221 228 238;
+    --c-slate-300: 176 188 204;
+    --c-slate-400: 124 138 158;
+    --c-slate-500: 92 106 126;
     --c-slate-600: 71 85 105;
     --c-slate-700: 51 65 85;
     --c-slate-800: 30 41 59;
@@ -20,10 +30,10 @@
     --c-primary-300: 125 211 252;
     --c-primary-400: 56 189 248;
     --c-primary-500: 14 165 233;
-    --c-primary-600: 2 132 199;
-    --c-primary-700: 3 105 161;
-    --c-primary-800: 7 89 133;
-    --c-primary-900: 12 74 110;
+    --c-primary-600: 3 105 161;
+    --c-primary-700: 7 89 133;
+    --c-primary-800: 12 74 110;
+    --c-primary-900: 8 47 73;
     --c-mom-50: 255 247 237;
     --c-mom-100: 255 237 213;
     --c-mom-600: 194 65 12;
@@ -40,68 +50,109 @@
     --c-amber-800: 146 64 14;
     --c-amber-900: 120 53 15;
     --c-surface-DEFAULT: 255 255 255;
+    --c-elevated: 241 245 249;
+    --c-milk: 3 105 161;
+    --c-solid: 109 40 217;
+    --c-formula: 180 83 9;
+    --c-momc: 194 65 12;
+    --c-rx: 190 18 60;
+    --c-ok: 4 120 87;
+    --ring-track: 226 232 240;
   }
   html.dark {
     color-scheme: dark;
-    --c-slate-50: 2 6 23;
-    --c-slate-100: 30 41 59;
-    --c-slate-200: 51 65 85;
-    --c-slate-300: 71 85 105;
-    --c-slate-400: 100 116 139;
+    --c-slate-50: 8 13 25;
+    --c-slate-100: 28 40 60;
+    --c-slate-200: 43 57 75;
+    --c-slate-300: 82 97 120;
+    --c-slate-400: 124 139 161;
     --c-slate-500: 148 163 184;
-    --c-slate-600: 160 174 192;
+    --c-slate-600: 163 176 195;
     --c-slate-700: 203 213 225;
     --c-slate-800: 226 232 240;
     --c-slate-900: 241 245 249;
-    --c-primary-50: 8 47 73;
-    --c-primary-100: 12 74 110;
+    --c-primary-50: 13 40 64;
+    --c-primary-100: 14 56 86;
     --c-primary-200: 7 89 133;
     --c-primary-300: 3 105 161;
     --c-primary-400: 56 189 248;
     --c-primary-500: 14 165 233;
-    --c-primary-600: 2 132 199;
-    --c-primary-700: 125 211 252;
+    --c-primary-600: 3 105 161;
+    --c-primary-700: 56 189 248;
     --c-primary-800: 186 230 253;
     --c-primary-900: 224 242 254;
-    --c-mom-50: 67 20 7;
-    --c-mom-100: 124 45 18;
+    --c-mom-50: 58 28 14;
+    --c-mom-100: 92 40 16;
     --c-mom-600: 194 65 12;
     --c-mom-700: 253 186 116;
-    --c-red-50: 69 10 10;
-    --c-red-100: 127 29 29;
-    --c-red-200: 153 27 27;
+    --c-red-50: 62 16 24;
+    --c-red-100: 110 26 40;
+    --c-red-200: 136 34 50;
     --c-red-500: 239 68 68;
-    --c-red-700: 252 165 165;
-    --c-red-800: 254 202 202;
+    --c-red-700: 251 113 133;
+    --c-red-800: 254 190 200;
     --c-red-900: 254 226 226;
-    --c-amber-50: 69 26 3;
-    --c-amber-100: 120 53 15;
-    --c-amber-800: 253 230 138;
+    --c-amber-50: 56 38 8;
+    --c-amber-100: 96 62 10;
+    --c-amber-800: 252 211 77;
     --c-amber-900: 254 243 199;
-    --c-surface-DEFAULT: 15 23 42;
+    --c-surface-DEFAULT: 20 31 50;
+    --c-elevated: 36 50 71;
+    --c-milk: 56 189 248;
+    --c-solid: 167 139 250;
+    --c-formula: 251 191 36;
+    --c-momc: 251 146 60;
+    --c-rx: 251 113 133;
+    --c-ok: 52 211 153;
+    --ring-track: 43 57 75;
   }
-  html { -webkit-tap-highlight-color: transparent; }
+  html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
   /* iOS Safari gives date inputs a fixed native width and centres the text */
   input[type='datetime-local'], input[type='date'], input[type='time'] { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; display: flex; align-items: center; }
   /* Grid/flex children default to min-width:auto, which lets a wide native input push past its column */
   label { min-width: 0; }
   input::-webkit-date-and-time-value { text-align: left; }
   body { @apply bg-slate-50 text-slate-900 font-sans antialiased; }
+  h1, h2, h3 { text-wrap: balance; }
+  :focus-visible { outline: 2px solid rgb(var(--c-primary-400)); outline-offset: 2px; }
+  input:focus-visible, textarea:focus-visible, select:focus-visible { outline: none; }
 }
 
 @layer components {
-  .card { @apply bg-surface rounded-2xl shadow-sm ring-1 ring-slate-900/5; }
+  .card { @apply bg-surface rounded-2xl ring-1 ring-slate-200; }
   .label { @apply text-[13px] font-medium text-slate-700; }
-  .input { @apply w-full h-12 rounded-xl border border-slate-300 bg-surface px-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500; }
-  .btn { @apply inline-flex items-center justify-center gap-2 min-h-[44px] rounded-xl px-4 font-semibold transition-colors disabled:opacity-50 select-none touch-manipulation; }
-  .btn-primary { @apply btn bg-primary-600 text-white hover:brightness-110 active:brightness-95; }
-  .btn-secondary { @apply btn bg-surface text-slate-900 ring-1 ring-slate-300 hover:bg-slate-50; }
+  .hint { @apply text-[13px] leading-snug text-slate-600; }
+  .section-title { @apply text-[15px] font-semibold text-slate-900; }
+  .eyebrow { @apply text-[13px] font-medium text-slate-600; }
+  .num { font-variant-numeric: tabular-nums; }
+  .input { @apply w-full min-h-[48px] rounded-xl border border-slate-300 bg-surface px-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500; }
+  .btn { @apply inline-flex items-center justify-center gap-2 min-h-[48px] rounded-xl px-4 text-[15px] font-semibold transition select-none touch-manipulation active:scale-[0.98] disabled:opacity-100 disabled:active:scale-100; }
+  /* Disabled states use their own colours (not one opacity) so the label stays readable */
+  .btn-primary { @apply btn bg-primary-600 text-white hover:brightness-110 disabled:bg-slate-200 disabled:text-slate-500 disabled:hover:brightness-100; }
+  .btn-secondary { @apply btn bg-elevated text-slate-900 ring-1 ring-slate-200 hover:bg-slate-100 disabled:text-slate-400; }
   .btn-danger { @apply btn bg-surface text-red-700 ring-1 ring-red-200 hover:bg-red-50; }
-  .chip { @apply inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold; }
-  .seg { @apply h-11 rounded-xl ring-1 ring-slate-300 bg-surface text-sm text-slate-900; }
+  .btn-ghost { @apply btn px-2 text-primary-700 hover:bg-slate-100; }
+  .chip { @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold; }
+  .seg { @apply min-h-[44px] rounded-xl px-2 ring-1 ring-slate-200 bg-elevated text-sm text-slate-900 transition-colors; }
+  .seg-on { @apply min-h-[44px] rounded-xl px-2 bg-primary-600 text-white text-sm font-semibold transition-colors; }
+  .icon-btn { @apply flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-600 transition-colors hover:bg-slate-100; }
+  .tile { @apply flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-elevated; }
+  .skeleton { @apply animate-pulse rounded-xl bg-slate-100; }
   .toast-in { animation: toast-in 160ms ease-out; }
-  .seg-on { @apply h-11 rounded-xl bg-primary-600 text-white text-sm font-semibold; }
+  .sheet-in { animation: sheet-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .fade-in { animation: fade-in 160ms ease-out; }
 }
 
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .toast-in { animation: none; } }
+@keyframes sheet-in { from { transform: translateY(24px); opacity: 0.6; } to { transform: none; opacity: 1; } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+@media print {
+  nav, .no-print { display: none !important; }
+  body { background: #fff !important; color: #000 !important; }
+  main { padding: 0 !important; }
+  .card { box-shadow: none !important; }
+}
