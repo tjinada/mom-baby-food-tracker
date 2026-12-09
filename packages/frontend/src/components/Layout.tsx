@@ -1,22 +1,46 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Apple, CloudOff, Home, PlusCircle, Settings as SettingsIcon } from 'lucide-react';
+import { Apple, BarChart3, CloudOff, Home, Plus, Settings as SettingsIcon, type LucideIcon } from 'lucide-react';
 import { flushQueue, onQueueChange, pendingCount } from '@/lib/offlineQueue';
+import { setQuickLogOpen, useQuickLogOpen } from '@/lib/appState';
+import { cn } from '@/lib/utils';
 import { PWAUpdatePrompt } from './PWAUpdatePrompt';
 import { DialogHost, Toaster } from './feedback';
+import { QuickLogSheet } from './QuickLog';
 
-const NAV = [
+const LEFT: Array<{ to: string; icon: LucideIcon; label: string; end?: boolean }> = [
   { to: '/', icon: Home, label: 'Today', end: true },
-  { to: '/log', icon: PlusCircle, label: 'Log' },
+  { to: '/insights', icon: BarChart3, label: 'Insights' },
+];
+const RIGHT: typeof LEFT = [
   { to: '/foods', icon: Apple, label: 'Foods' },
   { to: '/settings', icon: SettingsIcon, label: 'Settings' },
 ];
 
+function Tab({ to, icon: Icon, label, end }: (typeof LEFT)[number]) {
+  return (
+    <NavLink
+      to={to}
+      end={end}
+      className={({ isActive }) => cn('flex min-w-0 flex-col items-center justify-center gap-0.5 text-xs', isActive ? 'font-semibold text-primary-700' : 'font-medium text-slate-600')}
+    >
+      {({ isActive }) => (
+        <>
+          <Icon className="h-6 w-6" strokeWidth={isActive ? 2.4 : 1.8} aria-hidden />
+          {label}
+        </>
+      )}
+    </NavLink>
+  );
+}
+
 export function Layout() {
   const qc = useQueryClient();
+  const location = useLocation();
   const [online, setOnline] = useState(navigator.onLine);
   const [pending, setPending] = useState(pendingCount());
+  const logOpen = useQuickLogOpen();
 
   useEffect(() => {
     const sync = async () => {
@@ -34,44 +58,52 @@ export function Layout() {
     };
   }, [qc]);
 
+  // Start each screen at the top
+  useEffect(() => {
+    if (!location.hash) window.scrollTo(0, 0);
+  }, [location.pathname, location.search, location.hash]);
+
   return (
     <div className="mx-auto flex min-h-[100dvh] max-w-lg flex-col">
       <PWAUpdatePrompt />
       <Toaster />
       <DialogHost />
       {(!online || pending > 0) && (
-        <div className="flex items-center gap-2 bg-amber-100 px-4 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] text-sm text-amber-900">
-          <CloudOff className="h-4 w-4" />
-          {online ? `Syncing ${pending} saved entr${pending === 1 ? 'y' : 'ies'}…` : `Offline. ${pending ? `${pending} waiting to sync.` : 'Entries will sync later.'}`}
+        <div role="status" className="no-print flex items-center gap-2 bg-amber-100 px-5 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] text-sm text-amber-900">
+          <CloudOff className="h-4 w-4 shrink-0" aria-hidden />
+          {online
+            ? `Sending ${pending} entr${pending === 1 ? 'y' : 'ies'} saved on this phone…`
+            : pending
+              ? `Offline. ${pending} entr${pending === 1 ? 'y is' : 'ies are'} saved on this phone only and not yet in the totals.`
+              : 'Offline. New entries are kept on this phone and sent when you are back online.'}
         </div>
       )}
-      <main className="flex-1 px-5 pb-24">
+      <main className="flex flex-1 flex-col px-5 pb-28">
         <Outlet />
       </main>
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-surface pb-[max(0.25rem,calc(env(safe-area-inset-bottom)-1rem))]">
-        <div className="mx-auto grid h-14 max-w-lg grid-cols-4">
-          {NAV.map(({ to, icon: Icon, label, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              aria-label={label}
-              className={({ isActive }) =>
-                `flex flex-col items-center justify-center gap-0.5 text-[11px] ${isActive ? 'font-bold text-primary-700' : 'font-medium text-slate-500'}`
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  <span className={`flex h-7 w-14 items-center justify-center rounded-full transition-colors ${isActive ? 'bg-primary-100' : ''}`}>
-                    <Icon className="h-[22px] w-[22px]" strokeWidth={isActive ? 2.5 : 2} />
-                  </span>
-                  {label}
-                </>
-              )}
-            </NavLink>
+      <nav aria-label="Main" className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-surface pb-[max(0.25rem,calc(env(safe-area-inset-bottom)-1rem))]">
+        <div className="mx-auto grid h-16 max-w-lg grid-cols-5">
+          {LEFT.map((t) => (
+            <Tab key={t.to} {...t} />
+          ))}
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={logOpen}
+            onClick={() => setQuickLogOpen(true)}
+            className="group flex flex-col items-center justify-center gap-0.5 text-xs font-semibold text-primary-700"
+          >
+            <span className="-mt-5 flex h-12 w-12 items-center justify-center rounded-full bg-primary-600 text-white shadow-lg ring-4 ring-surface transition group-active:scale-95">
+              <Plus className="h-7 w-7" strokeWidth={2.2} aria-hidden />
+            </span>
+            Log
+          </button>
+          {RIGHT.map((t) => (
+            <Tab key={t.to} {...t} />
           ))}
         </div>
       </nav>
+      <QuickLogSheet open={logOpen} onClose={() => setQuickLogOpen(false)} />
     </div>
   );
 }

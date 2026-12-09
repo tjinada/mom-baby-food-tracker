@@ -1,27 +1,33 @@
-export function KcalRing({ value, target, size = 116 }: { value: number; target: number; size?: number }) {
-  const r = size / 2 - 10;
+/** Progress ring. With no target it is a plain ring around the logged total; with nothing logged it stays empty. */
+export function KcalRing({ value, target, size = 112, empty }: { value: number; target?: number; size?: number; empty?: boolean }) {
+  const r = 50;
   const c = 2 * Math.PI * r;
-  const pct = target > 0 ? Math.min(value / target, 1) : 0;
+  const pct = empty ? 0 : target && target > 0 ? Math.min(value / target, 1) : value > 0 ? 1 : 0;
+  const label = empty ? 'No intake logged' : target ? `${Math.round(value)} of ${Math.round(target)} calories logged` : `${Math.round(value)} calories logged`;
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`${Math.round(value)} of ${target} calories`}>
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" className="stroke-primary-100" strokeWidth="12" />
-      <circle
-        cx={size / 2}
-        cy={size / 2}
-        r={r}
-        fill="none"
-        stroke={value >= target ? '#16a34a' : '#0284c7'}
-        strokeWidth="12"
-        strokeLinecap="round"
-        strokeDasharray={`${pct * c} ${c}`}
-        transform={`rotate(-90 ${size / 2} ${size / 2})`}
-      />
-      <text x="50%" y={size / 2 - 2} textAnchor="middle" fontSize="24" fontWeight="700" className="fill-slate-900">
-        {Math.round(value)}
+    <svg width={size} height={size} viewBox="0 0 120 120" role="img" aria-label={label} className="shrink-0">
+      <circle cx="60" cy="60" r={r} fill="none" strokeWidth="11" style={{ stroke: 'rgb(var(--ring-track))' }} />
+      {pct > 0 && (
+        <circle
+          cx="60"
+          cy="60"
+          r={r}
+          fill="none"
+          strokeWidth="11"
+          strokeLinecap="round"
+          strokeDasharray={`${c * pct} ${c}`}
+          transform="rotate(-90 60 60)"
+          style={{ stroke: target && value >= target ? 'rgb(var(--c-ok))' : 'rgb(var(--c-milk))', transition: 'stroke-dasharray 400ms ease' }}
+        />
+      )}
+      <text x="60" y={empty ? 66 : 62} textAnchor="middle" className="fill-slate-900" style={{ font: '700 30px Inter, system-ui, sans-serif', fontVariantNumeric: 'tabular-nums' }}>
+        {empty ? '–' : Math.round(value)}
       </text>
-      <text x="50%" y={size / 2 + 16} textAnchor="middle" fontSize="12" className="fill-slate-600">
-        of {target} kcal
-      </text>
+      {!empty && (
+        <text x="60" y="80" textAnchor="middle" className="fill-slate-600" style={{ font: '500 11.5px Inter, system-ui, sans-serif' }}>
+          {target ? `of ${Math.round(target)} kcal` : 'kcal logged'}
+        </text>
+      )}
     </svg>
   );
 }
