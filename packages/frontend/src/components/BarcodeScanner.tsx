@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, CameraOff, FileText, ImagePlus, ScanBarcode } from 'lucide-react';
+import axios from 'axios';
+import { Camera, CameraOff, FileText, ImagePlus, ScanBarcode, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { normalizeBarcode, type BarcodeLookup } from '@mbft/shared';
 import { apiClient, getErrorMessage, type ApiResponse } from '@/api/client';
@@ -185,73 +186,158 @@ export function productToInitial(p: Extract<BarcodeLookup, { found: 'product' }>
 
 /**
  * Photograph the nutrition facts / ingredients and let the server read them (Grok).
- * One step: as soon as a photo is taken or picked it is read, and the result opens in the food form.
+ * One photo is read as soon as it is taken. "Use several photos" collects up to four first (front, nutrition facts, ingredients).
+ * While reading, the parent sees what is happening, how long it has taken, and can cancel.
  */
+const MAX_LABEL_PHOTOS = 4;
+
 function LabelPhotos({ onResult }: { onResult: (r: BarcodeLookup) => void }) {
-  const fileRef = useRef<HTMLInputElement>(null);
+  const oneRef = useRef<HTMLInputElement>(null);
+  const moreRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController>();
   const { data: status } = useQuery({
     queryKey: ['label-status'],
     queryFn: async () => (await apiClient.get<ApiResponse<{ enabled: boolean }>>('/foods/label/status')).data.data,
     staleTime: Infinity,
   });
   const [photos, setPhotos] = useState<string[]>([]);
+  const [several, setSeveral] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    if (!busy) return;
+    setSeconds(0);
+    const t = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [busy]);
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   if (!status?.enabled) return null;
 
   const read = async (images: string[]) => {
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
     setBusy(true);
     setError(undefined);
     try {
-      const res = await apiClient.post<ApiResponse<BarcodeLookup>>('/foods/label', { images }, { timeout: 90000 });
+      const res = await apiClient.post<ApiResponse<BarcodeLookup>>('/foods/label', { images }, { timeout: 170000, signal: ctrl.signal });
       onResult(res.data.data);
     } catch (e) {
-      setError(getErrorMessage(e));
+      if (ctrl.signal.aborted) setError('Stopped. Nothing was read or saved.');
+      else if (axios.isAxiosError(e) && !e.response) setError(e.code === 'ECONNABORTED' ? 'Reading took too long and was stopped. Try again, or use fewer photos.' : 'The app could not reach its server. Check your connection and try again. Your photos are still here.');
+      else setError(getErrorMessage(e));
     } finally {
       setBusy(false);
     }
   };
 
-  const onPick = async (files: FileList | null) => {
-    if (!files?.length) return;
+  const toUrls = async (files: FileList | null, input: HTMLInputElement | null): Promise<string[] | undefined> => {
+    if (!files?.length) return undefined;
     setError(undefined);
-    setBusy(true);
-    let urls: string[];
     try {
-      urls = (await Promise.all([...files].map((f) => photoToDataUrl(f)))).slice(0, 4);
+      return await Promise.all([...files].map((f) => photoToDataUrl(f)));
     } catch {
-      setBusy(false);
       setError('That photo could not be opened. Try taking it again.');
-      return;
+      return undefined;
     } finally {
-      if (fileRef.current) fileRef.current.value = '';
+      if (input) input.value = '';
     }
-    setPhotos(urls);
-    await read(urls);
   };
+
+  /** One photo: read it straight away. */
+  const onOne = async (files: FileList | null) => {
+    const urls = await toUrls(files, oneRef.current);
+    if (!urls) return;
+    setPhotos(urls.slice(0, 1));
+    await read(urls.slice(0, 1));
+  };
+  /** Several photos: collect them, read when asked. */
+  const onMore = async (files: FileList | null) => {
+    const urls = await toUrls(files, moreRef.current);
+    if (!urls) return;
+    setPhotos((p) => [...p, ...urls].slice(0, MAX_LABEL_PHOTOS));
+  };
+
+  const waiting =
+    seconds < 8 ? 'Sending to Grok and reading. This usually takes 5 to 20 seconds.'
+    : seconds < 25 ? 'Still reading. Grok is working through the label.'
+    : seconds < 60 ? 'This is taking longer than usual. If the connection dropped, it is tried once more automatically.'
+    : 'Still waiting. You can keep waiting or cancel and try again.';
 
   return (
     <div className="flex flex-col gap-3 rounded-2xl bg-elevated/60 p-3 ring-1 ring-slate-200">
       <p className="flex items-center gap-2 text-sm font-semibold">
         <FileText className="h-4 w-4" aria-hidden /> No barcode? Photograph the label
       </p>
-      <p className="hint">Take one photo that shows the nutrition facts, and the ingredients if they fit. It is sent to Grok (xAI) and read straight away, and you check the result before anything is saved.</p>
-      <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" tabIndex={-1} aria-hidden onChange={(e) => onPick(e.target.files)} />
-      {busy ? (
-        <div className="flex items-center gap-3">
-          {photos[0] && <img src={photos[0]} alt="" className="h-12 w-12 rounded-lg object-cover" />}
-          <Spinner label="Reading the label" />
+      <p className="hint">
+        {several
+          ? `Add up to ${MAX_LABEL_PHOTOS} photos, for example the front, the nutrition facts and the ingredients, then read them together.`
+          : 'Take one photo that shows the nutrition facts and it is read straight away.'}{' '}
+        Photos are sent to Grok (xAI), and you check the result before anything is saved.
+      </p>
+      <input ref={oneRef} type="file" accept="image/*" capture="environment" className="hidden" tabIndex={-1} aria-hidden data-label-input="one" onChange={(e) => onOne(e.target.files)} />
+      <input ref={moreRef} type="file" accept="image/*" multiple className="hidden" tabIndex={-1} aria-hidden data-label-input="several" onChange={(e) => onMore(e.target.files)} />
+
+      {photos.length > 0 && (several || busy || error) && (
+        <div className="flex flex-wrap gap-4 pt-2">
+          {photos.map((src, i) => (
+            <span key={i} className="relative">
+              <img src={src} alt={`Label photo ${i + 1}`} className="h-16 w-16 rounded-lg object-cover" />
+              {several && !busy && (
+                <button type="button" aria-label={`Remove photo ${i + 1}`} onClick={() => setPhotos(photos.filter((_, j) => j !== i))} className="absolute -right-4 -top-4 flex h-11 w-11 items-center justify-center">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-900 text-slate-50 ring-2 ring-surface"><X className="h-3.5 w-3.5" aria-hidden /></span>
+                </button>
+              )}
+            </span>
+          ))}
         </div>
-      ) : (
-        <button type="button" className="btn-primary text-sm" onClick={() => fileRef.current?.click()}>
-          <ImagePlus className="h-4 w-4" aria-hidden /> {error && photos.length ? 'Take another photo' : 'Take a photo of the label'}
-        </button>
       )}
-      {error && photos.length > 0 && !busy && (
-        <button type="button" className="btn-secondary text-sm" onClick={() => read(photos)}>
-          Try the same photo again
-        </button>
+
+      {busy ? (
+        <div className="flex flex-col gap-2">
+          <div role="status" aria-live="polite" className="flex items-center gap-3 text-[13px] text-slate-700">
+            <span className="h-6 w-6 shrink-0 animate-spin rounded-full border-[3px] border-slate-200 border-t-primary-400" aria-hidden />
+            <span>
+              <span className="font-semibold text-slate-900">Reading {photos.length === 1 ? 'the photo' : `${photos.length} photos`}… {seconds} s</span>
+              <br />
+              {waiting}
+            </span>
+          </div>
+          <button type="button" className="btn-secondary text-sm" onClick={() => abortRef.current?.abort()}>
+            Cancel
+          </button>
+        </div>
+      ) : several ? (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className="btn-secondary text-sm" disabled={photos.length >= MAX_LABEL_PHOTOS} onClick={() => moreRef.current?.click()}>
+              <ImagePlus className="h-4 w-4" aria-hidden /> {photos.length ? 'Add another' : 'Add a photo'}
+            </button>
+            <button type="button" className="btn-primary text-sm" disabled={!photos.length} onClick={() => read(photos)}>
+              {photos.length > 1 ? `Read ${photos.length} photos` : 'Read the photo'}
+            </button>
+          </div>
+          {photos.length >= MAX_LABEL_PHOTOS && <p className="hint">That is the most photos that can be read at once.</p>}
+          <button type="button" className="btn-ghost self-start text-sm" onClick={() => { setSeveral(false); setPhotos([]); setError(undefined); }}>
+            Back to one photo
+          </button>
+        </>
+      ) : (
+        <>
+          <button type="button" className="btn-primary text-sm" onClick={() => oneRef.current?.click()}>
+            <Camera className="h-4 w-4" aria-hidden /> {error && photos.length ? 'Take another photo' : 'Take a photo of the label'}
+          </button>
+          {error && photos.length > 0 && (
+            <button type="button" className="btn-secondary text-sm" onClick={() => read(photos)}>
+              Try the same photo again
+            </button>
+          )}
+          <button type="button" className="btn-secondary text-sm" onClick={() => { setSeveral(true); setError(undefined); }}>
+            <ImagePlus className="h-4 w-4" aria-hidden /> Use several photos
+          </button>
+        </>
       )}
       <ErrorText>{error}</ErrorText>
     </div>

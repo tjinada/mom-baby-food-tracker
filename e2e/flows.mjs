@@ -268,7 +268,7 @@ await step('13d a label photo is read as soon as it is taken', async () => {
   check('13d one button, no separate read step', await p.getByRole('button', { name: 'Take a photo of the label' }).count() === 1 && await p.getByRole('button', { name: 'Read label' }).count() === 0 && await p.getByRole('button', { name: 'Add photo' }).count() === 0);
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
   await api('POST', '/_fail', { count: 1 });
-  await p.locator('input[type=file][multiple]').setInputFiles({ name: 'label.png', mimeType: 'image/png', buffer: png }); await w(1200);
+  await p.locator('input[data-label-input=one]').setInputFiles({ name: 'label.png', mimeType: 'image/png', buffer: png }); await w(1200);
   check('13d a failed read is explained and can be retried', await p.getByRole('button', { name: 'Try the same photo again' }).count() === 1 && await p.getByRole('button', { name: 'Take another photo' }).count() === 1, (await body()).slice(-500));
   await p.getByRole('button', { name: 'Try the same photo again' }).click(); await w(1200);
   check('13d the result opens in the food form without another tap', await has('Filled in from your label photos') && await p.getByLabel('Name', { exact: true }).inputValue() === 'Baby Gourmet Veggie Beef Bolognese & Pasta', (await body()).slice(0, 500));
@@ -281,7 +281,7 @@ await step('13e a label photo without the product name asks for it', async () =>
   await fresh(); await api('POST', '/_seed', {}); await api('POST', '/_label', { noName: true }); await p.goto(B + '/foods'); await w(600);
   await p.getByRole('button', { name: 'Scan a package' }).click(); await w(500);
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
-  await p.locator('input[type=file][multiple]').setInputFiles({ name: 'label.png', mimeType: 'image/png', buffer: png }); await w(1200);
+  await p.locator('input[data-label-input=one]').setInputFiles({ name: 'label.png', mimeType: 'image/png', buffer: png }); await w(1200);
   const nameBox = p.getByRole('dialog').locator('input.input').first();
   check('13e the name is left empty, not invented', await nameBox.inputValue() === '' && !(await has('Scanned product')), await nameBox.inputValue());
   check('13e the form says the name was not in the photo', await has('The product name was not in the photo'));
@@ -294,6 +294,32 @@ await step('13e a label photo without the product name asks for it', async () =>
   const f = (await dump()).foods.find(x => x.name === 'Beef bolognese pouch');
   check('13e saved under the typed name, per pouch', f && f.perUnit?.kcal === 120 && f.perUnit?.ml === 128, JSON.stringify(f));
   await api('POST', '/_label', { noName: false });
+});
+
+await step('13f several label photos, and feedback while waiting', async () => {
+  await fresh(); await api('POST', '/_seed', {}); await p.goto(B + '/foods'); await w(600);
+  await p.getByRole('button', { name: 'Scan a package' }).click(); await w(500);
+  const png = { name: 'label.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') };
+  await p.getByRole('button', { name: 'Use several photos' }).click(); await w(300);
+  check('13f nothing can be read before a photo is added', await p.getByRole('button', { name: 'Read the photo' }).isDisabled());
+  const several = p.locator('input[data-label-input=several]');
+  await several.setInputFiles(png); await w(500);
+  await several.setInputFiles([png, png]); await w(500);
+  check('13f photos are collected, not read yet', await p.getByAltText(/Label photo \d/).count() === 3 && await p.getByRole('button', { name: 'Read 3 photos' }).count() === 1 && await p.getByRole('dialog', { name: 'Add a food' }).count() === 0);
+  await p.getByRole('button', { name: 'Remove photo 3' }).click(); await w(300);
+  check('13f a photo can be removed', await p.getByAltText(/Label photo \d/).count() === 2 && await p.getByRole('button', { name: 'Read 2 photos' }).count() === 1);
+  await several.setInputFiles([png, png, png]); await w(500);
+  check('13f at most four photos', await p.getByAltText(/Label photo \d/).count() === 4 && await p.getByRole('button', { name: 'Add another' }).isDisabled() && await has('most photos that can be read at once'));
+  await api('POST', '/_delay', { ms: 3500 });
+  await p.getByRole('button', { name: 'Read 4 photos' }).click(); await w(1500);
+  const t = await body();
+  check('13f waiting shows what is happening and a running time', /Reading 4 photos… \d+ s/.test(t) && t.includes('This usually takes 5 to 20 seconds') && await p.getByRole('button', { name: 'Cancel', exact: true }).count() >= 1, t.slice(-600));
+  await p.getByRole('button', { name: 'Cancel', exact: true }).last().click(); await w(600);
+  check('13f cancel stops the wait and keeps the photos', await has('Stopped. Nothing was read or saved.') && await p.getByAltText(/Label photo \d/).count() === 4 && await p.getByRole('button', { name: 'Read 4 photos' }).count() === 1);
+  await api('POST', '/_delay', { ms: 0 }); await w(3600);
+  check('13f a cancelled read does not open the form later', await p.getByLabel('Calories', { exact: true }).count() === 0);
+  await p.getByRole('button', { name: 'Read 4 photos' }).click(); await w(1500);
+  check('13f all four photos were sent and the form opens', (await dump()).labelImages === 4 && await has('Filled in from your label photos') && await p.getByLabel('Calories', { exact: true }).inputValue() === '120');
 });
 
 await step('14 camera unavailable', async () => {

@@ -56,7 +56,7 @@ export async function readLabel(images: string[]): Promise<BarcodeProduct & { in
     fetch('https://api.x.ai/v1/responses', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await xaiBearer(force)}` },
-    signal: AbortSignal.timeout(90000),
+    signal: AbortSignal.timeout(75000),
     body: JSON.stringify({
       model: config.xaiModel,
       input: [
@@ -69,9 +69,30 @@ export async function readLabel(images: string[]): Promise<BarcodeProduct & { in
       store: false,
     }),
   });
-  let res = await call(false);
+  // xAI sometimes drops the connection or answers 5xx for a moment: one quiet retry before telling the parent.
+  // A timeout is not retried, so the wait stays bounded.
+  const attempt = async (force: boolean): Promise<Response | 'timeout' | undefined> => {
+    try {
+      return await call(force);
+    } catch (e) {
+      const name = (e as { name?: string })?.name;
+      console.warn('xAI label read did not connect', name, (e as Error)?.message);
+      return name === 'TimeoutError' || name === 'AbortError' ? 'timeout' : undefined;
+    }
+  };
+  let got = await attempt(false);
+  if (got === undefined || (got !== 'timeout' && got.status >= 500)) {
+    await new Promise((r) => setTimeout(r, 1500));
+    got = await attempt(false);
+  }
+  if (got === 'timeout') throw new AppError('Grok took too long to answer. Try again, or use fewer or smaller photos.', 503);
+  if (got === undefined) throw new AppError('Could not reach Grok (xAI) after two tries. This is usually a short network problem: try again in a moment, or enter it by hand.', 503);
+  let res: Response = got;
   // A SuperGrok token can be revoked early: refresh once and retry
-  if (res.status === 401 && !config.xaiApiKey) res = await call(true);
+  if (res.status === 401 && !config.xaiApiKey) {
+    const again = await attempt(true);
+    if (again && again !== 'timeout') res = again;
+  }
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
     console.warn('xAI label read failed', res.status, detail.slice(0, 500));
