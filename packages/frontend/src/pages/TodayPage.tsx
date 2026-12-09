@@ -6,6 +6,7 @@ import { useDay, useLastDays, useSettings, useWrite } from '@/api/hooks';
 import { addDays, formatDayTitle, formatTime, localDate } from '@/lib/dates';
 import { kcal, qtyText } from '@/lib/format';
 import { KcalRing } from '@/components/KcalRing';
+import { GrowthCard } from '@/components/GrowthCard';
 import { AllergenChips, Spinner } from '@/components/ui';
 
 type Row = { t: number; kind: 'entry'; e: Entry } | { t: number; kind: 'reaction'; r: Reaction };
@@ -68,6 +69,8 @@ export function TodayPage() {
           )}
         </div>
       </section>
+
+      <GrowthCard />
 
       <section className="grid grid-cols-4 gap-2">
         <QuickLink to="/log/meal?who=baby" icon={<Soup className="h-[22px] w-[22px]" />} label="Baby meal" primary />

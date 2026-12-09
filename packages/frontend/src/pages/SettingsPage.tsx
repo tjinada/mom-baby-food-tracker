@@ -20,6 +20,11 @@ export function SettingsPage() {
     if (settings) setForm(settings);
   }, [settings]);
 
+  // Jump to a section when linked with #weigh-ins from the Today page
+  useEffect(() => {
+    if (form && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'start' });
+  }, [!!form]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (isLoading || !form) return <Spinner />;
 
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => {
@@ -145,7 +150,7 @@ function GrowthSection() {
   };
 
   return (
-    <section className="card mt-2 flex flex-col gap-3 p-4">
+    <section id="weigh-ins" className="card mt-2 flex scroll-mt-4 flex-col gap-3 p-4">
       <h2 className="font-semibold">Weigh-ins</h2>
       <div className="grid grid-cols-2 gap-2">
         <label className="col-span-2 flex min-w-0 flex-col gap-1 text-xs text-slate-600">Date<input type="date" className="input h-11 px-3 text-sm" value={date} onChange={(e) => setDate(e.target.value)} /></label>
