@@ -1,61 +1,87 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Trash2 } from 'lucide-react';
-import { ageInMonths, type Settings } from '@mbft/shared';
+import { ChevronRight, FileText, LineChart } from 'lucide-react';
+import { ageText, type Settings } from '@mbft/shared';
 import { apiClient, getErrorMessage } from '@/api/client';
-import { keys, useGrowth, useSettings } from '@/api/hooks';
-import { formatDate, localDate } from '@/lib/dates';
+import { useSettings } from '@/api/hooks';
+import { localDate } from '@/lib/dates';
+import { parseAmount } from '@/lib/format';
 import { useTheme, type ThemeChoice } from '@/lib/theme';
 import { GrokSignIn } from '@/components/GrokSignIn';
-import { ErrorText, PageHeader, Segmented, Spinner, StickyActions } from '@/components/ui';
-import { confirmDialog, toast } from '@/components/feedback';
+import { EmptyState, ErrorText, Field, PageHeader, Segmented, Skeleton, StickyActions } from '@/components/ui';
+import { toast } from '@/components/feedback';
+
+/** What the form holds: numbers stay as typed text until Save, so a half-typed value is never coerced. */
+interface Form {
+  babyName: string;
+  birthDate: string;
+  target: string;
+  showTarget: boolean;
+  min: string;
+  max: string;
+}
+const toForm = (s: Settings): Form => ({
+  babyName: s.babyName,
+  birthDate: s.birthDate ?? '',
+  target: String(s.dailyKcalTarget),
+  showTarget: s.showKcalTarget !== false,
+  min: String(s.reactionWindowHours.min),
+  max: String(s.reactionWindowHours.max),
+});
 
 export function SettingsPage() {
   const qc = useQueryClient();
-  const { data: settings, isLoading } = useSettings();
-  const [form, setForm] = useState<Settings>();
-  const [saved, setSaved] = useState(false);
+  const { data: settings, isLoading, isError, refetch } = useSettings();
+  const [form, setForm] = useState<Form>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [theme, setTheme] = useTheme();
 
   useEffect(() => {
-    if (settings) setForm(settings);
+    if (settings) setForm(toForm(settings));
   }, [settings]);
 
-  // Jump to a section when linked with #weigh-ins from the Today page
+  // Jump to a section when linked with a # (the reaction screen links to #look-back)
   useEffect(() => {
     if (form && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'start' });
   }, [!!form]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (isLoading || !form) return <Spinner />;
+  if (isError) return <div className="pt-6"><EmptyState title="Settings could not be loaded" actions={<button type="button" className="btn-secondary" onClick={() => refetch()}>Try again</button>}>Check the connection to your server.</EmptyState></div>;
+  if (isLoading || !form || !settings)
+    return (
+      <div className="flex flex-col gap-4" role="status" aria-label="Loading settings">
+        <PageHeader title="Settings" />
+        <Skeleton className="h-40 rounded-2xl" />
+        <Skeleton className="h-40 rounded-2xl" />
+      </div>
+    );
 
-  const set = <K extends keyof Settings>(k: K, v: Settings[K]) => {
-    setForm({ ...form, [k]: v });
-    setSaved(false);
-  };
-
-  const pick = (x?: Settings) =>
-    x && JSON.stringify([x.babyName, x.birthDate || '', x.sex ?? '', Number(x.dailyKcalTarget), Number(x.reactionWindowHours.min), Number(x.reactionWindowHours.max)]);
-  const dirty = pick(form) !== pick(settings);
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm({ ...form, [k]: v });
+  const dirty = JSON.stringify(form) !== JSON.stringify(toForm(settings));
 
   const save = async () => {
+    if (saving) return;
     setError(undefined);
-    const w = { min: Number(form.reactionWindowHours.min), max: Number(form.reactionWindowHours.max) };
-    if (!(Number(form.dailyKcalTarget) > 0)) return setError('Enter a daily calorie target above 0.');
-    if (!(w.min >= 0) || !(w.max > w.min)) return setError('The look-back window needs "To" to be larger than "From".');
+    const target = parseAmount(form.target);
+    const min = parseAmount(form.min);
+    const max = parseAmount(form.max);
+    if (!form.babyName.trim()) return setError("Enter the baby's name.");
+    if (form.showTarget && !(target !== undefined && target > 0 && target <= 5000)) return setError('Enter a daily calorie target between 1 and 5000, or switch the target off.');
+    if (!form.showTarget && form.target.trim() && !(target !== undefined && target >= 0 && target <= 5000)) return setError('The calorie target must be a number up to 5000.');
+    if (!(min !== undefined && min >= 0 && min <= 72)) return setError('"From" must be between 0 and 72 hours.');
+    if (!(max !== undefined && max >= 1 && max <= 168)) return setError('"To" must be between 1 and 168 hours.');
+    if (max <= min) return setError('"To" must be more hours than "From".');
     setSaving(true);
     try {
       await apiClient.put('/settings', {
-        babyName: form.babyName,
-        birthDate: form.birthDate || undefined,
-        sex: form.sex,
-        dailyKcalTarget: Number(form.dailyKcalTarget),
-        nursingKcalPerMinute: Number(form.nursingKcalPerMinute),
-        reactionWindowHours: { min: Number(form.reactionWindowHours.min), max: Number(form.reactionWindowHours.max) },
+        babyName: form.babyName.trim(),
+        birthDate: form.birthDate,
+        dailyKcalTarget: target ?? settings.dailyKcalTarget,
+        showKcalTarget: form.showTarget,
+        reactionWindowHours: { min, max },
       });
       await qc.invalidateQueries();
-      setSaved(true);
       toast('Settings saved');
     } catch (e) {
       setError(getErrorMessage(e));
@@ -64,71 +90,92 @@ export function SettingsPage() {
     }
   };
 
-  const age = form.birthDate ? ageInMonths(form.birthDate) : undefined;
+  const age = form.birthDate ? ageText(form.birthDate) : undefined;
 
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title="Settings" />
-      <section className="card flex flex-col gap-4 p-4">
-        <h2 className="font-semibold">Baby</h2>
-        <label className="label flex flex-col gap-1.5">
-          Name
-          <input className="input" value={form.babyName} onChange={(e) => set('babyName', e.target.value)} />
-        </label>
-        <label className="label flex flex-col gap-1.5">
-          Birth date {age !== undefined && <span className="font-normal text-slate-500">({age.toFixed(1)} months)</span>}
-          <input type="date" className="input" max={localDate()} value={form.birthDate ?? ''} onChange={(e) => set('birthDate', e.target.value)} />
-        </label>
-        <div className="flex flex-col gap-1.5">
-          <span className="label">Sex (for WHO growth curves)</span>
-          <Segmented options={[{ value: 'male', label: 'Boy' }, { value: 'female', label: 'Girl' }]} value={form.sex ?? ('' as 'male')} onChange={(v) => set('sex', v)} />
-        </div>
+
+      <section className="card flex flex-col gap-4 p-4" aria-labelledby="set-baby">
+        <h2 id="set-baby" className="section-title">Baby</h2>
+        <Field label="Name">
+          <input className="input" value={form.babyName} maxLength={60} onChange={(e) => set('babyName', e.target.value)} autoComplete="off" />
+        </Field>
+        <Field label="Birth date" hint={age ? `${age} old today` : 'Used only to show age.'}>
+          <input type="date" className="input" max={localDate()} value={form.birthDate} onChange={(e) => set('birthDate', e.target.value)} />
+        </Field>
       </section>
 
-      <section className="card flex flex-col gap-4 p-4">
-        <h2 className="font-semibold">Calories</h2>
-        <label className="label flex flex-col gap-1.5">
-          Daily target (kcal)
-          <input className="input" inputMode="numeric" value={form.dailyKcalTarget} onChange={(e) => set('dailyKcalTarget', e.target.value as unknown as number)} />
+      <section className="card flex flex-col gap-4 p-4" aria-labelledby="set-target">
+        <h2 id="set-target" className="section-title">Daily calorie target</h2>
+        <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3">
+          <span className="text-[15px] font-medium">Show progress against a target</span>
+          <input type="checkbox" role="switch" className="h-6 w-6 shrink-0 accent-primary-600" checked={form.showTarget} onChange={(e) => set('showTarget', e.target.checked)} />
         </label>
-        <p className="text-xs text-slate-600">Log breast milk as part of a baby meal, for example "120 ml breast milk" or "breast milk 4 oz".</p>
+        {form.showTarget && (
+          <Field label="Target (kcal per day)">
+            <input className="input num" inputMode="numeric" value={form.target} onChange={(e) => set('target', e.target.value)} />
+          </Field>
+        )}
+        <p className="hint">
+          This is a number you choose, ideally with your pediatrician or dietitian. The app never works out a target from age or weight.
+          {form.showTarget ? ' Days with nothing logged, or with unknown calories, are shown as incomplete rather than as missing the target.' : ' With it off, Today and Insights show logged calories only.'}
+        </p>
       </section>
 
-      <section className="card flex flex-col gap-3 p-4">
-        <h2 className="font-semibold">Reaction look-back window</h2>
-        <p className="text-xs text-slate-600">Foods eaten this many hours before a reaction are shown as possible causes. Use 0 for "From" to include food eaten just before, since hives and vomiting can start within minutes.</p>
+      <section id="look-back" className="card flex scroll-mt-4 flex-col gap-3 p-4" aria-labelledby="set-window">
+        <h2 id="set-window" className="section-title">Reaction look-back window</h2>
+        <p className="hint">When you log a reaction, foods eaten this many hours before it are listed first. It only decides what is listed: it does not say what caused a reaction. Use 0 for "From" to include food eaten just before.</p>
         <div className="grid grid-cols-2 gap-3">
-          <label className="label flex flex-col gap-1.5">
-            From (hours)
-            <input className="input" inputMode="numeric" value={form.reactionWindowHours.min} onChange={(e) => set('reactionWindowHours', { ...form.reactionWindowHours, min: e.target.value as unknown as number })} />
-          </label>
-          <label className="label flex flex-col gap-1.5">
-            To (hours)
-            <input className="input" inputMode="numeric" value={form.reactionWindowHours.max} onChange={(e) => set('reactionWindowHours', { ...form.reactionWindowHours, max: e.target.value as unknown as number })} />
-          </label>
+          <Field label="From (hours before)">
+            <input className="input num" inputMode="decimal" value={form.min} onChange={(e) => set('min', e.target.value)} />
+          </Field>
+          <Field label="To (hours before)">
+            <input className="input num" inputMode="decimal" value={form.max} onChange={(e) => set('max', e.target.value)} />
+          </Field>
         </div>
       </section>
 
       <ErrorText>{error}</ErrorText>
       {dirty ? (
         <StickyActions>
-          <button type="button" className="btn-secondary flex-1" onClick={() => { setForm(settings); setError(undefined); }}>
+          <button type="button" className="btn-secondary flex-1" onClick={() => { setForm(toForm(settings)); setError(undefined); }}>
             Undo
           </button>
-          <button type="button" className="btn-primary flex-[1.6]" disabled={saving} onClick={save}>
+          <button type="button" className="btn-primary flex-[1.6]" disabled={saving} aria-busy={saving} onClick={save}>
             {saving ? 'Saving…' : 'Save changes'}
           </button>
         </StickyActions>
       ) : (
-        <p className="text-center text-xs text-slate-500">{saved ? 'Saved.' : 'Changes to baby, calories and look-back need Save. Everything below saves right away.'}</p>
+        <p className="text-center text-[13px] text-slate-600">The three sections above save together when you press Save. Everything below saves right away.</p>
       )}
 
-      <GrowthSection />
-      <GrokSignIn />
-      <section className="card flex flex-col gap-3 p-4">
-        <h2 className="font-semibold">Appearance</h2>
-        <p className="-mt-1 text-xs text-slate-600">Only changes this phone.</p>
+      <section className="flex flex-col gap-2" aria-labelledby="set-records">
+        <h2 id="set-records" className="section-title">Records</h2>
+        <div className="card divide-y divide-slate-100 overflow-hidden">
+          <Link to="/insights?tab=growth" className="flex min-h-[60px] items-center gap-3 px-3 py-2 hover:bg-slate-100">
+            <span className="tile"><LineChart className="h-5 w-5 text-milk" aria-hidden /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-semibold">Growth</span>
+              <span className="block text-[13px] text-slate-600">Weights and lengths now live under Insights</span>
+            </span>
+            <ChevronRight className="h-5 w-5 shrink-0 text-slate-500" aria-hidden />
+          </Link>
+          <Link to="/insights/report" className="flex min-h-[60px] items-center gap-3 px-3 py-2 hover:bg-slate-100">
+            <span className="tile"><FileText className="h-5 w-5 text-milk" aria-hidden /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-semibold">Visit summary</span>
+              <span className="block text-[13px] text-slate-600">Print or download for an appointment</span>
+            </span>
+            <ChevronRight className="h-5 w-5 shrink-0 text-slate-500" aria-hidden />
+          </Link>
+        </div>
+      </section>
+
+      <section className="card flex flex-col gap-3 p-4" aria-labelledby="set-look">
+        <h2 id="set-look" className="section-title">Appearance</h2>
         <Segmented<ThemeChoice>
+          label="Theme"
           options={[
             { value: 'system', label: 'Phone setting' },
             { value: 'light', label: 'Light' },
@@ -137,67 +184,12 @@ export function SettingsPage() {
           value={theme}
           onChange={setTheme}
         />
+        <p className="hint">Only changes this phone.</p>
       </section>
 
+      <GrokSignIn />
+
+      <p className="hint px-1 pb-2">Your records are kept on your own server. This app is a logbook: it does not diagnose, and it is not a substitute for advice from your baby's doctor.</p>
     </div>
-  );
-}
-
-function GrowthSection() {
-  const qc = useQueryClient();
-  const { data: growth = [] } = useGrowth();
-  const [date, setDate] = useState(localDate());
-  const [weight, setWeight] = useState('');
-  const [length, setLength] = useState('');
-  const [error, setError] = useState<string>();
-
-  const add = async () => {
-    setError(undefined);
-    try {
-      await apiClient.post('/growth', {
-        date,
-        weightKg: parseFloat(weight) || undefined,
-        lengthCm: parseFloat(length) || undefined,
-      });
-      setWeight('');
-      setLength('');
-      qc.invalidateQueries({ queryKey: keys.growth });
-      toast('Weigh-in added');
-    } catch (e) {
-      setError(getErrorMessage(e));
-    }
-  };
-
-  const remove = async (id: string) => {
-    if (!(await confirmDialog({ title: 'Delete this weigh-in?', confirmLabel: 'Delete', danger: true }))) return;
-    await apiClient.delete(`/growth/${id}`);
-    qc.invalidateQueries({ queryKey: keys.growth });
-    toast('Weigh-in deleted');
-  };
-
-  return (
-    <section id="weigh-ins" className="card mt-2 flex scroll-mt-4 flex-col gap-3 p-4">
-      <h2 className="font-semibold">Weigh-ins</h2>
-      <div className="grid grid-cols-2 gap-2">
-        <label className="col-span-2 flex min-w-0 flex-col gap-1 text-xs text-slate-600">Date<input type="date" className="input h-11 px-3" max={localDate()} value={date} onChange={(e) => setDate(e.target.value)} /></label>
-        <label className="flex flex-col gap-1 text-xs text-slate-600">Weight kg<input className="input h-11" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} /></label>
-        <label className="flex flex-col gap-1 text-xs text-slate-600">Length cm<input className="input h-11" inputMode="decimal" value={length} onChange={(e) => setLength(e.target.value)} /></label>
-      </div>
-      <ErrorText>{error}</ErrorText>
-      <button type="button" className="btn-secondary" disabled={!weight && !length} onClick={add}>Add weigh-in</button>
-      {growth.length > 0 && (
-        <ul className="divide-y divide-slate-100">
-          {[...growth].sort((a, b) => b.date.localeCompare(a.date)).map((g) => (
-            <li key={g._id} className="flex items-center justify-between py-2 text-sm">
-              <span>{formatDate(g.date)}</span>
-              <span className="text-slate-700">{g.weightKg ? `${g.weightKg} kg` : ''}{g.weightKg && g.lengthCm ? ' · ' : ''}{g.lengthCm ? `${g.lengthCm} cm` : ''}</span>
-              <button type="button" aria-label="Delete measurement" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-700" onClick={() => remove(g._id)}>
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   );
 }
