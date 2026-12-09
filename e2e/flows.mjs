@@ -247,6 +247,21 @@ await step('13b calories per pouch with no weight', async () => {
   check('13b grams are unknown and ask for the pouch weight', await has('Tap to set how much 1 pouch weighs') && (await p.locator('button.btn-primary').last().innerText()) === 'Save with unknown calories', (await body()).slice(200, 600));
 });
 
+await step('13c a scan fills in the pouch values', async () => {
+  await fresh(); await p.goto(B + '/foods'); await w(600);
+  await p.getByRole('button', { name: 'Scan a package' }).click(); await w(400);
+  await p.getByLabel('Or type the digits').fill('628619300030'); await p.getByRole('button', { name: 'Look up', exact: true }).click(); await w(900);
+  check('13c nothing is saved by a scan', !(await dump()).foods.some(f => /Bolognese/.test(f.name)));
+  check('13c says where the values came from', await has('Filled in from Open Food Facts') && await has('check the name, calories and allergens against your package'));
+  check('13c opens on From the label', await p.getByRole('radio', { name: 'From the label' }).getAttribute('aria-checked') === 'true');
+  const v = [await p.getByLabel('Calories', { exact: true }).inputValue(), await p.getByLabel('Amount', { exact: true }).inputValue(), await p.getByLabel('Unit').inputValue(), await p.getByLabel(/Holds \(ml\)/).inputValue(), await p.getByLabel(/Weighs \(g\)/).inputValue()];
+  check('13c 120 kcal per 1 pouch, 128 ml, no weight invented', v.join('|') === '120|1|pouch|128|', v.join('|'));
+  check('13c allergens from the scan are a guess until ticked', await p.getByRole('checkbox', { name: /Wheat/ }).getAttribute('aria-checked') === 'true' && !(await p.getByLabel('I checked these against the ingredients list').isChecked()));
+  await p.getByRole('dialog').getByRole('button', { name: 'Add food', exact: true }).click(); await w(800);
+  const f = (await dump()).foods.find(x => /Bolognese/.test(x.name));
+  check('13c saved per pouch with its barcode', f && f.perUnit.kcal === 120 && f.perUnit.ml === 128 && f.noWeightBasis === true && f.barcode === '0628619300030' && f.source === 'barcode', JSON.stringify(f));
+});
+
 await step('14 camera unavailable', async () => {
   await p.goto(B + '/foods'); await w(600); await p.getByRole('button', { name: 'Scan a package' }).click(); await w(500);
   check('14 camera does not start by itself', await p.getByRole('button', { name: 'Scan with the camera' }).count() === 1);

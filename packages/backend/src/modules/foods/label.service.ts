@@ -1,4 +1,4 @@
-import { ALLERGENS, guessAllergens, normalizeBarcode, type Allergen, type BarcodeProduct } from '@mbft/shared';
+import { ALLERGENS, guessAllergens, normalizeBarcode, parseServingText, type Allergen, type BarcodeProduct } from '@mbft/shared';
 import { config } from '../../config/index.js';
 import { AppError, BadRequestError } from '../../middleware/error.middleware.js';
 import { xaiAvailable, xaiBearer } from '../xai/xai.auth.js';
@@ -91,10 +91,16 @@ export async function readLabel(images: string[]): Promise<BarcodeProduct & { in
     throw new AppError('Could not read the label. Try a sharper photo, or enter it by hand.', 503);
   }
 
-  const servingGrams = read.servingGrams && read.servingGrams > 0 ? read.servingGrams : undefined;
+  // The reader returns one number for the serving, in grams or in ml. The printed text says which: ml are never used as grams.
+  const sv = parseServingText(read.servingText ?? undefined);
+  const amount = read.servingGrams && read.servingGrams > 0 ? read.servingGrams : undefined;
+  const byVolume = sv.ml !== undefined && sv.grams === undefined;
+  const servingGrams = byVolume ? undefined : (sv.grams ?? amount);
+  const servingMl = byVolume ? (sv.ml ?? amount) : undefined;
+  const kcalPerServing = read.kcalPerServing !== null && read.kcalPerServing >= 0 ? read.kcalPerServing : undefined;
   let kcalPer100g = read.kcalPer100g ?? undefined;
-  if (kcalPer100g === undefined && read.kcalPerServing !== null && servingGrams) {
-    kcalPer100g = Math.round(((read.kcalPerServing / servingGrams) * 100) * 10) / 10;
+  if (kcalPer100g === undefined && kcalPerServing !== undefined && servingGrams) {
+    kcalPer100g = Math.round(((kcalPerServing / servingGrams) * 100) * 10) / 10;
   }
   const allergens = [
     ...new Set([
@@ -108,7 +114,9 @@ export async function readLabel(images: string[]): Promise<BarcodeProduct & { in
     name: read.name?.trim() || 'Scanned product',
     brand: read.brand?.trim() || undefined,
     kcalPer100g,
+    kcalPerServing,
     servingGrams,
+    servingMl,
     servingText: read.servingText ?? undefined,
     allergens,
     ingredients: read.ingredients ?? undefined,

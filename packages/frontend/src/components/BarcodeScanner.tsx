@@ -8,7 +8,7 @@ import { photoToDataUrl } from '@/lib/images';
 import { cn } from '@/lib/utils';
 import { ErrorText, Spinner } from './ui';
 import type { FoodFormProps } from './FoodForm';
-import { normalizeUnit, parseQuantity, type Unit } from '@mbft/shared';
+import { parseServingText, productLabel } from '@mbft/shared';
 
 type CameraState = 'idle' | 'starting' | 'on' | 'denied' | 'failed' | 'unsupported';
 
@@ -163,30 +163,23 @@ export function BarcodeScanner({ onResult, onNotFound }: { onResult: (r: Barcode
   );
 }
 
-/** Turn a scanned product into FoodForm prefill. */
+/** Turn a scanned product into FoodForm prefill. Label-style values ("120 kcal per 1 pouch, 128 ml") are used when the source has them. */
 export function productToInitial(p: Extract<BarcodeLookup, { found: 'product' }>['product'], alias?: string): FoodFormProps['initial'] {
+  const label = productLabel(p);
+  const sv = parseServingText(p.servingText);
+  const from = p.source === 'label' ? 'your label photos' : p.source === 'usda' ? 'the USDA database' : 'Open Food Facts, a public product database';
   return {
     name: p.brand && !p.name.toLowerCase().includes(p.brand.toLowerCase()) ? `${p.brand} ${p.name}` : p.name,
     alias,
-    kcalPer100g: p.kcalPer100g !== undefined ? Math.round(p.kcalPer100g * 10) / 10 : undefined,
+    label,
+    kcalPer100g: !label && p.kcalPer100g !== undefined ? Math.round(p.kcalPer100g * 10) / 10 : undefined,
     servingGrams: p.servingGrams,
-    ...servingUnit(p.servingText, p.servingGrams),
+    ...(p.servingGrams && sv.household ? { unitGrams: { unit: sv.household.unit, grams: Math.round((p.servingGrams / sv.household.qty) * 100) / 100 } } : {}),
     barcode: p.barcode,
     allergens: p.allergens,
     notes: p.ingredients ? `Ingredients: ${p.ingredients}`.slice(0, 500) : undefined,
+    checkNote: `Filled in from ${from}. It can be wrong or out of date: check the name, calories and allergens against your package before saving.`,
   };
-}
-
-
-/** "2 tbsp (32 g)" with 32 g -> 16 g per tbsp, so tbsp lines use the label weight. */
-function servingUnit(text?: string, grams?: number): { unitGrams?: { unit: Unit; grams: number } } {
-  if (!text || !grams) return {};
-  const m = text.trim().match(/^([\d.\/\s½¼¾⅓⅔]+)\s*([a-zA-Z]+)/);
-  if (!m) return {};
-  const qty = parseQuantity(m[1].trim());
-  const unit = normalizeUnit(m[2]);
-  if (!qty || !unit || unit === 'g' || unit === 'kg' || unit === 'serving') return {};
-  return { unitGrams: { unit, grams: Math.round((grams / qty) * 100) / 100 } };
 }
 
 /** Photograph the nutrition facts / ingredients and let the server read them (Grok). */

@@ -3,6 +3,7 @@ import { BUILTIN_FOODS } from './builtinFoods.js';
 import { parseMealText } from './parser.js';
 import { ageText, explainKcal, formulaIntent, gramsFor, kcalFor, resolveLines, weightPromptUnit } from './calories.js';
 import { computeEntry, entryStatus, type EntryBody } from './engine.js';
+import { parseServingText, productLabel } from './product.js';
 import { classifyExposures, rangeStats, summarizeDay, summarizeRange, weightChanges } from './summary.js';
 import type { Entry, Food } from './types.js';
 
@@ -304,5 +305,29 @@ describe('calories per pouch or container, with no weight on the label', () => {
     expect(resolveLines(parseMealText('1 pouch veggie beef pouch'), two)[0].food?._id).toBe('p');
     const three = [...foods, { ...pouch, name: 'Veggie beef bolognese pouch' } as Food, { ...pouch, _id: 'q', name: 'Veggie beef barley pouch' } as Food];
     expect(resolveLines(parseMealText('1 pouch veggie beef'), three)[0].problem).toBe('no_food');
+  });
+});
+
+describe('scanned product to label values', () => {
+  it('reads printed serving sizes without mixing up ml and g', () => {
+    expect(parseServingText('1 pouch (128 mL)')).toEqual({ household: { qty: 1, unit: 'pouch' }, ml: 128 });
+    expect(parseServingText('2 tbsp (32 g)')).toEqual({ household: { qty: 2, unit: 'tbsp' }, grams: 32 });
+    expect(parseServingText('128 ml')).toEqual({ ml: 128 });
+    expect(parseServingText('1/4 cup (15 g)')).toEqual({ household: { qty: 0.25, unit: 'cup' }, grams: 15 });
+    expect(parseServingText(undefined)).toEqual({});
+  });
+  it('a pouch with calories per serving and a volume becomes "120 kcal per 1 pouch, 128 ml"', () => {
+    expect(productLabel({ kcalPerServing: 120, servingMl: 128, servingText: '1 pouch (128 mL)' })).toEqual({ kcal: 120, qty: 1, unit: 'pouch', ml: 128 });
+    expect(productLabel({ kcalPerServing: 120, servingMl: 128, servingText: '128 ml' })).toEqual({ kcal: 120, qty: 1, unit: 'serving', ml: 128 });
+  });
+  it('per 100 ml and a serving in ml give the serving exactly', () => {
+    expect(productLabel({ kcalPer100ml: 93.75, servingMl: 128, servingText: '1 pouch (128 ml)' })?.kcal).toBeCloseTo(120, 9);
+  });
+  it('a weight stays a weight', () => {
+    expect(productLabel({ kcalPerServing: 190, servingGrams: 32, servingText: '2 tbsp (32 g)' })).toEqual({ kcal: 190, qty: 2, unit: 'tbsp', grams: 32 });
+    expect(productLabel({ kcalPerServing: 60, servingGrams: 15 })).toEqual({ kcal: 60, qty: 15, unit: 'g' });
+  });
+  it('gives nothing when only a per-100 g figure is known', () => {
+    expect(productLabel({ servingText: '1 pouch (128 mL)' })).toBeUndefined();
   });
 });

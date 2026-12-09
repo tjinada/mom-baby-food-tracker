@@ -12,6 +12,7 @@ import {
   guessAllergens,
   type Allergen,
   type Food,
+  type LabelBasis,
   type PerUnitBasis,
   type FoodCategory,
   type PrepState,
@@ -52,6 +53,10 @@ export interface FoodFormProps {
     notes?: string;
     category?: FoodCategory;
     prep?: PrepState;
+    /** Calories as printed on the package, e.g. from a scan: opens the form on "From the label" with these filled in. */
+    label?: LabelBasis;
+    /** Shown at the top when the values came from somewhere other than the parent. */
+    checkNote?: string;
   };
   onSaved: (food: Food) => void;
   onCancel?: () => void;
@@ -73,7 +78,7 @@ export function FoodForm({ food, initial, onSaved, onCancel }: FoodFormProps) {
   });
   const [typeTouched, setTypeTouched] = useState(!isNew || !!initial?.category);
   const [aliases, setAliases] = useState((food?.aliases ?? (initial?.alias ? [initial.alias] : [])).join(', '));
-  const [mode, setMode] = useState<'label' | 'per100'>(food ? (food.label ? 'label' : 'per100') : initial?.kcalPer100g !== undefined ? 'per100' : 'label');
+  const [mode, setMode] = useState<'label' | 'per100'>(food ? (food.label ? 'label' : 'per100') : initial?.label ? 'label' : initial?.kcalPer100g !== undefined ? 'per100' : 'label');
   const [kcal100, setKcal100] = useState<string>(food ? String(food.kcalPer100g) : initial?.kcalPer100g !== undefined ? String(initial.kcalPer100g) : '');
   const [density, setDensity] = useState<string>(food?.density ? String(food.density) : '');
   const [gramsPer, setGramsPer] = useState<Partial<Record<Unit, string>>>(
@@ -89,11 +94,12 @@ export function FoodForm({ food, initial, onSaved, onCancel }: FoodFormProps) {
   const [favorite, setFavorite] = useState(!!food?.favorite);
 
   // Calories exactly as printed: X kcal per <amount> <unit>, weighing N g
-  const [lKcal, setLKcal] = useState(food?.label ? String(food.label.kcal) : '');
-  const [lAmount, setLAmount] = useState(String(food?.label?.qty ?? initial?.qty ?? 1));
-  const [lUnit, setLUnit] = useState<Unit>(food?.label?.unit ?? initial?.unit ?? (type === 'formula_powder' ? 'scoop' : type === 'solid' ? 'tbsp' : 'ml'));
-  const [lGrams, setLGrams] = useState(food?.label?.grams ? String(food.label.grams) : '');
-  const [lMl, setLMl] = useState(food?.label?.ml ? String(food.label.ml) : '');
+  const label0 = food?.label ?? initial?.label;
+  const [lKcal, setLKcal] = useState(label0 ? String(label0.kcal) : '');
+  const [lAmount, setLAmount] = useState(String(label0?.qty ?? initial?.qty ?? 1));
+  const [lUnit, setLUnit] = useState<Unit>(label0?.unit ?? initial?.unit ?? (type === 'formula_powder' ? 'scoop' : type === 'solid' ? 'tbsp' : 'ml'));
+  const [lGrams, setLGrams] = useState(label0?.grams ? String(label0.grams) : '');
+  const [lMl, setLMl] = useState(label0?.ml ? String(label0.ml) : '');
 
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -196,6 +202,7 @@ export function FoodForm({ food, initial, onSaved, onCancel }: FoodFormProps) {
 
   return (
     <div className="flex flex-col gap-4">
+      {isNew && initial?.checkNote && <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900">{initial.checkNote}</p>}
       <Field label="Name">
         <input data-autofocus={isNew && !initial?.name ? true : undefined} className="input" value={name} onChange={(e) => onName(e.target.value)} placeholder="e.g. Gerber barley cereal" autoComplete="off" />
       </Field>

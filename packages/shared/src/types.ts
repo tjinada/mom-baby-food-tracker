@@ -376,8 +376,14 @@ export interface BarcodeProduct {
   name: string;
   brand?: string;
   kcalPer100g?: number;
-  /** Grams in one serving, when the label gives it. */
+  /** Calories per 100 ml, when the product is measured by volume. Kept apart from kcalPer100g: ml are not grams. */
+  kcalPer100ml?: number;
+  /** Calories in one serving (one pouch, one jar), as printed. */
+  kcalPerServing?: number;
+  /** Grams in one serving, when the label gives a weight. */
   servingGrams?: number;
+  /** Millilitres in one serving, when the label gives a volume. */
+  servingMl?: number;
   servingText?: string;
   allergens: Allergen[];
   source: 'openfoodfacts' | 'usda' | 'label';
