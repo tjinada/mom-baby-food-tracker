@@ -41,25 +41,25 @@ export function GrokSignIn() {
 
   return (
     <section className="card flex flex-col gap-3 p-4">
-      <h2 className="font-semibold">Label photos (Grok)</h2>
-      <p className="text-xs text-slate-600">Reading nutrition-label photos uses Grok. Sign in once with your SuperGrok account; it stays signed in on the server.</p>
+      <h2 className="section-title">Label photos</h2>
+      <p className="hint">Reading a photo of a nutrition label sends that photo to Grok (xAI). Sign in once with your SuperGrok account and it stays signed in on your server. Meals, reactions and weights are never sent.</p>
       {!s ? null : s.apiKey ? (
         <p className="text-sm">Using the xAI API key from the server settings.</p>
       ) : s.signedIn ? (
         <div className="flex items-center justify-between gap-2">
-          <span className="text-sm font-medium text-primary-700">Signed in with SuperGrok</span>
+          <span className="text-sm font-semibold text-ok">Signed in with SuperGrok</span>
           <button type="button" className="btn-secondary text-sm" disabled={busy} onClick={() => post('/xai/logout')}>
             Sign out
           </button>
         </div>
       ) : s.pending ? (
-        <div className="flex flex-col gap-2 rounded-2xl bg-primary-50 p-3">
+        <div className="flex flex-col gap-2 rounded-2xl bg-elevated p-3">
           <p className="text-sm">Open the xAI sign-in page and confirm this code:</p>
           <p className="text-center font-mono text-2xl font-bold tracking-widest">{s.pending.userCode}</p>
           <a href={s.pending.url} target="_blank" rel="noreferrer" className="btn-primary">
             <ExternalLink className="h-4 w-4" /> Open xAI sign-in
           </a>
-          <p className="text-xs text-slate-600">This page updates by itself once you approve.</p>
+          <p className="hint">This page updates by itself once you approve.</p>
         </div>
       ) : (
         <button type="button" className="btn-primary" disabled={busy} onClick={() => post('/xai/login')}>

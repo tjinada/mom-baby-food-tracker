@@ -1,31 +1,42 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, FileText, ImagePlus, ScanBarcode, X } from 'lucide-react';
+import { Camera, CameraOff, FileText, ImagePlus, ScanBarcode, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { normalizeBarcode, type BarcodeLookup } from '@mbft/shared';
 import { apiClient, getErrorMessage, type ApiResponse } from '@/api/client';
 import { canLiveScan, decodePhoto, startLiveScan } from '@/lib/barcode';
 import { photoToDataUrl } from '@/lib/images';
+import { cn } from '@/lib/utils';
 import { ErrorText, Spinner } from './ui';
 import type { FoodFormProps } from './FoodForm';
 import { normalizeUnit, parseQuantity, type Unit } from '@mbft/shared';
 
+type CameraState = 'idle' | 'starting' | 'on' | 'denied' | 'failed' | 'unsupported';
+
 /**
  * Scan a package barcode (live camera, photo, or typed digits) and look it up.
+ * The camera starts only when asked, and every way it can be unavailable has its own message and a way forward.
  * Calls onResult with either a saved food or a product from Open Food Facts / USDA.
  * onNotFound gets the code so the user can add the food by hand.
  */
 export function BarcodeScanner({ onResult, onNotFound }: { onResult: (r: BarcodeLookup) => void; onNotFound: (code: string) => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const live = canLiveScan();
+  const stopRef = useRef<() => void>();
+  const [camera, setCamera] = useState<CameraState>(canLiveScan() ? 'idle' : 'unsupported');
   const [digits, setDigits] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [notFound, setNotFound] = useState<string>();
 
+  const stopCamera = () => {
+    stopRef.current?.();
+    stopRef.current = undefined;
+  };
+  useEffect(() => stopCamera, []);
+
   const lookup = async (raw: string) => {
     const code = normalizeBarcode(raw);
-    if (code.length < 6) return setError('That does not look like a barcode');
+    if (code.length < 8) return setError('A barcode has at least 8 digits. Check the number under the bars.');
     setBusy(true);
     setError(undefined);
     setNotFound(undefined);
@@ -42,76 +53,112 @@ export function BarcodeScanner({ onResult, onNotFound }: { onResult: (r: Barcode
     }
   };
 
-  useEffect(() => {
-    if (!live || !videoRef.current) return;
-    let stop: (() => void) | undefined;
-    let cancelled = false;
-    startLiveScan(videoRef.current, (code) => void lookup(code))
-      .then((c) => (cancelled ? c.stop() : (stop = () => c.stop())))
-      .catch((e) => setError(e?.name === 'NotAllowedError' ? 'Camera permission was denied. Use a photo or type the digits.' : 'Could not start the camera. Use a photo or type the digits.'));
-    return () => {
-      cancelled = true;
-      stop?.();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live]);
+  const startCamera = async () => {
+    if (!videoRef.current || camera === 'starting' || camera === 'on') return;
+    setCamera('starting');
+    setError(undefined);
+    try {
+      const c = await startLiveScan(videoRef.current, (code) => {
+        stopCamera();
+        setCamera('idle');
+        void lookup(code);
+      });
+      stopRef.current = () => c.stop();
+      setCamera('on');
+    } catch (e) {
+      const name = (e as { name?: string })?.name;
+      setCamera(name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : 'failed');
+    }
+  };
 
   const onPhoto = async (file?: File) => {
     if (!file) return;
     setBusy(true);
     setError(undefined);
+    setNotFound(undefined);
+    let code: string;
     try {
-      await lookup(await decodePhoto(file));
+      code = await decodePhoto(file);
     } catch {
       setBusy(false);
-      setError('No barcode found in that photo. Try closer, in good light, or type the digits.');
+      setError('No barcode was found in that photo. Try closer and in good light, or type the digits.');
+      return;
+    } finally {
+      if (fileRef.current) fileRef.current.value = '';
     }
+    await lookup(code);
   };
+
+  const cameraMessage: Partial<Record<CameraState, { title: string; body: string }>> = {
+    unsupported: { title: 'The live camera is not available here', body: 'It needs the app opened over https in a browser that allows camera use. You can still take a photo of the barcode or type its digits.' },
+    denied: { title: 'Camera permission is off', body: 'Allow the camera for this site in your browser settings and try again, or take a photo of the barcode, or type its digits.' },
+    failed: { title: 'The camera could not start', body: 'Another app may be using it. Try again, or take a photo of the barcode, or type its digits.' },
+  };
+  const msg = cameraMessage[camera];
 
   return (
     <div className="flex flex-col gap-4">
-      {live ? (
-        <div className="relative overflow-hidden rounded-2xl bg-black">
-          <video ref={videoRef} className="aspect-[4/3] w-full object-cover" muted playsInline />
-          <div className="pointer-events-none absolute inset-x-8 top-1/2 h-0.5 -translate-y-1/2 bg-red-500/80" />
-          <p className="absolute inset-x-0 bottom-2 text-center text-xs text-white/90">Point at the barcode</p>
-        </div>
-      ) : (
-        <p className="rounded-2xl bg-amber-50 p-3 text-[13px] text-amber-900">
-          The live camera scanner needs the app opened over https. Take a photo of the barcode instead, or type the digits.
+      <div className={cn('relative overflow-hidden rounded-2xl bg-black', camera !== 'on' && camera !== 'starting' && 'hidden')}>
+        <video ref={videoRef} className="aspect-[4/3] w-full object-cover" muted playsInline />
+        <div aria-hidden className="pointer-events-none absolute inset-x-8 top-1/2 h-0.5 -translate-y-1/2 bg-red-500/80" />
+        <p role="status" className="absolute inset-x-0 bottom-2 text-center text-[13px] text-white">
+          {camera === 'starting' ? 'Starting the camera…' : 'Point at the barcode'}
         </p>
+      </div>
+      {camera === 'on' && (
+        <button type="button" className="btn-secondary" onClick={() => { stopCamera(); setCamera('idle'); }}>
+          Stop camera
+        </button>
       )}
 
-      <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => onPhoto(e.target.files?.[0])} />
+      {msg && (
+        <div role="status" className="rounded-2xl bg-amber-50 p-3 text-amber-900">
+          <p className="flex items-center gap-2 text-sm font-semibold"><CameraOff className="h-4 w-4 shrink-0" aria-hidden /> {msg.title}</p>
+          <p className="mt-1 text-[13px]">{msg.body}</p>
+        </div>
+      )}
+
+      {(camera === 'idle' || camera === 'denied' || camera === 'failed') && (
+        <button type="button" className={camera === 'idle' ? 'btn-primary' : 'btn-secondary'} onClick={startCamera} disabled={busy}>
+          <ScanBarcode className="h-5 w-5" aria-hidden /> {camera === 'idle' ? 'Scan with the camera' : 'Try the camera again'}
+        </button>
+      )}
+
+      <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" tabIndex={-1} aria-hidden onChange={(e) => onPhoto(e.target.files?.[0])} />
       <button type="button" className="btn-secondary" onClick={() => fileRef.current?.click()} disabled={busy}>
-        <Camera className="h-5 w-5" /> Take photo of barcode
+        <Camera className="h-5 w-5" aria-hidden /> Take a photo of the barcode
       </button>
 
       <form
-        className="flex gap-2"
+        className="flex items-end gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           void lookup(digits);
         }}
       >
-        <input className="input flex-1" inputMode="numeric" aria-label="Barcode digits" placeholder="Or type the digits" value={digits} onChange={(e) => setDigits(e.target.value)} />
-        <button type="submit" className="btn-primary" disabled={busy || !digits.trim()}>
-          <ScanBarcode className="h-5 w-5" /> Look up
+        <label className="label flex min-w-0 flex-1 flex-col gap-1.5">
+          Or type the digits
+          <input className="input num" inputMode="numeric" autoComplete="off" placeholder="e.g. 0055000123456" value={digits} onChange={(e) => setDigits(e.target.value)} />
+        </label>
+        <button type="submit" className="btn-primary shrink-0" disabled={busy || !digits.trim()}>
+          Look up
         </button>
       </form>
 
-      {busy && <Spinner />}
+      {busy && <Spinner label="Looking up the product" />}
       <ErrorText>{error}</ErrorText>
-      <LabelPhotos onResult={onResult} />
 
       {notFound && (
-        <div className="flex flex-col gap-2 rounded-2xl bg-slate-50 p-3 text-sm">
-          <p>Barcode {notFound} isn't in Open Food Facts or USDA. Add it once from the label and it'll be found next time.</p>
+        <div role="status" className="flex flex-col gap-2 rounded-2xl bg-elevated p-3 text-sm">
+          <p className="font-semibold">No product found for {notFound}</p>
+          <p className="text-[13px] text-slate-700">It is not in Open Food Facts or USDA. Add it once from the label and this barcode will find it next time. Nothing has been saved.</p>
           <button type="button" className="btn-primary self-start" onClick={() => onNotFound(notFound)}>
-            Add from label
+            Add it from the label
           </button>
         </div>
       )}
+
+      <LabelPhotos onResult={onResult} />
     </div>
   );
 }
@@ -177,18 +224,18 @@ function LabelPhotos({ onResult }: { onResult: (r: BarcodeLookup) => void }) {
   };
 
   return (
-    <div className="flex flex-col gap-3 rounded-2xl bg-primary-50 p-3">
-      <p className="flex items-center gap-2 text-[13px] font-medium text-primary-800">
-        <FileText className="h-4 w-4" /> No barcode? Photograph the label
+    <div className="flex flex-col gap-3 rounded-2xl bg-elevated/60 p-3 ring-1 ring-slate-200">
+      <p className="flex items-center gap-2 text-sm font-semibold">
+        <FileText className="h-4 w-4" aria-hidden /> No barcode? Photograph the label
       </p>
-      <p className="text-xs text-slate-600">Take a photo of the nutrition facts and one of the ingredients (and the front if you like). The app reads calories, serving size and allergens for you to check.</p>
+      <p className="hint">Take a photo of the nutrition facts and one of the ingredients. The photos are sent to Grok (xAI) to be read, and you check the result before anything is saved.</p>
       <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => add(e.target.files)} />
       {photos.length > 0 && (
-        <div className="flex gap-2">
+        <div className="flex gap-4 pt-2">
           {photos.map((src, i) => (
             <span key={i} className="relative">
               <img src={src} alt={`Label photo ${i + 1}`} className="h-16 w-16 rounded-lg object-cover" />
-              <button type="button" aria-label="Remove photo" onClick={() => setPhotos(photos.filter((_, j) => j !== i))} className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-slate-900 text-slate-50">
+              <button type="button" aria-label="Remove photo" onClick={() => setPhotos(photos.filter((_, j) => j !== i))} className="absolute -right-3 -top-3 flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-slate-50 ring-2 ring-surface">
                 <X className="h-3.5 w-3.5" />
               </button>
             </span>

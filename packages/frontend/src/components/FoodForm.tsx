@@ -1,12 +1,38 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ALLERGENS, COUNT_UNITS, UNITS, UNIT_LABELS, VOLUME_ML, guessAllergens, type Allergen, type Food, type Unit } from '@mbft/shared';
+import { Star } from 'lucide-react';
+import {
+  ALLERGENS,
+  COUNT_UNITS,
+  UNITS,
+  VOLUME_ML,
+  categoryFromName,
+  foodCategory,
+  foodPrep,
+  guessAllergens,
+  type Allergen,
+  type Food,
+  type FoodCategory,
+  type PrepState,
+  type Unit,
+} from '@mbft/shared';
 import { apiClient, getErrorMessage, type ApiResponse } from '@/api/client';
 import { keys } from '@/api/hooks';
-import { allergenLabel } from '@/lib/format';
-import { ErrorText } from './ui';
+import { allergenLabel, num, parseAmount, unitLabel } from '@/lib/format';
+import { cn } from '@/lib/utils';
+import { Disclosure, ErrorText, Field, Segmented } from './ui';
 
 const WEIGHT_UNITS: Unit[] = ['tbsp', 'tsp', 'cup', 'scoop', 'pouch', 'jar', 'piece', 'slice', 'serving'];
+
+type FoodType = 'solid' | 'formula_powder' | 'formula_prepared' | 'breast_milk';
+const TYPE_LABELS: Record<FoodType, string> = {
+  solid: 'Solid food or ingredient',
+  formula_powder: 'Formula, dry powder',
+  formula_prepared: 'Formula, prepared (ready to drink)',
+  breast_milk: 'Breast milk',
+};
+const typeOf = (category: FoodCategory, prep?: PrepState): FoodType =>
+  category === 'breast_milk' ? 'breast_milk' : category === 'formula' ? (prep === 'powder' ? 'formula_powder' : 'formula_prepared') : 'solid';
 
 export interface FoodFormProps {
   food?: Food;
@@ -23,16 +49,30 @@ export interface FoodFormProps {
     barcode?: string;
     allergens?: Allergen[];
     notes?: string;
+    category?: FoodCategory;
+    prep?: PrepState;
   };
   onSaved: (food: Food) => void;
   onCancel?: () => void;
 }
 
+/**
+ * Add or edit a food. The quick path is name, type and the calories as printed on the package:
+ * the per-100 g value is worked out as you type. Everything else is under Advanced.
+ */
 export function FoodForm({ food, initial, onSaved, onCancel }: FoodFormProps) {
   const qc = useQueryClient();
   const isNew = !food;
   const [name, setName] = useState(food?.name ?? initial?.name ?? '');
+  const [type, setType] = useState<FoodType>(() => {
+    if (food) return typeOf(foodCategory(food), foodPrep(food));
+    if (initial?.category) return typeOf(initial.category, initial.prep);
+    const guess = categoryFromName(initial?.name ?? '');
+    return typeOf(guess, guess === 'formula' ? foodPrep({ name: initial?.name ?? '' }) : undefined);
+  });
+  const [typeTouched, setTypeTouched] = useState(!isNew || !!initial?.category);
   const [aliases, setAliases] = useState((food?.aliases ?? (initial?.alias ? [initial.alias] : [])).join(', '));
+  const [mode, setMode] = useState<'label' | 'per100'>(food ? (food.label ? 'label' : 'per100') : initial?.kcalPer100g !== undefined ? 'per100' : 'label');
   const [kcal100, setKcal100] = useState<string>(food ? String(food.kcalPer100g) : initial?.kcalPer100g !== undefined ? String(initial.kcalPer100g) : '');
   const [density, setDensity] = useState<string>(food?.density ? String(food.density) : '');
   const [gramsPer, setGramsPer] = useState<Partial<Record<Unit, string>>>(
@@ -42,68 +82,97 @@ export function FoodForm({ food, initial, onSaved, onCancel }: FoodFormProps) {
   );
   const [barcode, setBarcode] = useState(food?.barcode ?? initial?.barcode ?? '');
   const [allergens, setAllergens] = useState<Allergen[]>(food?.allergens ?? initial?.allergens ?? guessAllergens(initial?.name ?? ''));
+  const [allergensTouched, setAllergensTouched] = useState(!isNew || !!initial?.allergens);
+  const [reviewed, setReviewed] = useState(!!food?.allergensReviewed);
   const [notes, setNotes] = useState(food?.notes ?? initial?.notes ?? '');
+  const [favorite, setFavorite] = useState(!!food?.favorite);
 
-  // "From the label" helper: X kcal per amount unit (optionally weighing N g)
-  const [hKcal, setHKcal] = useState('');
-  const [hAmount, setHAmount] = useState(String(initial?.qty ?? 1));
-  const [hUnit, setHUnit] = useState<Unit>(initial?.unit ?? 'tbsp');
-  const [hGrams, setHGrams] = useState('');
-  const [showHelper, setShowHelper] = useState(isNew && initial?.kcalPer100g === undefined);
+  // Calories exactly as printed: X kcal per <amount> <unit>, weighing N g
+  const [lKcal, setLKcal] = useState(food?.label ? String(food.label.kcal) : '');
+  const [lAmount, setLAmount] = useState(String(food?.label?.qty ?? initial?.qty ?? 1));
+  const [lUnit, setLUnit] = useState<Unit>(food?.label?.unit ?? initial?.unit ?? (type === 'formula_powder' ? 'scoop' : type === 'solid' ? 'tbsp' : 'ml'));
+  const [lGrams, setLGrams] = useState(food?.label?.grams ? String(food.label.grams) : '');
 
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
 
-  const applyHelper = (): number | undefined => {
-    const k = parseFloat(hKcal);
-    const amt = parseFloat(hAmount) || 1;
-    const g = parseFloat(hGrams);
-    if (!(k >= 0)) {
-      setError('Enter the calories from the label');
-      return undefined;
+  const liquid = type === 'formula_prepared' || type === 'breast_milk';
+  const isWeight = lUnit === 'g' || lUnit === 'kg';
+  const isVolume = !!VOLUME_ML[lUnit];
+
+  /** The label turned into per-100 g, or the reason it cannot be yet. Full precision: rounding is for display only. */
+  const fromLabel = useMemo((): { per100?: number; gramsPerUnit?: number; density?: number; note?: string; missing?: string } => {
+    const k = parseAmount(lKcal);
+    const amt = parseAmount(lAmount);
+    const g = lGrams.trim() ? parseAmount(lGrams) : undefined;
+    if (k === undefined || k < 0) return { missing: lKcal.trim() ? 'Calories must be a number, 0 or more.' : undefined };
+    if (!(amt !== undefined && amt > 0)) return { missing: 'Enter the amount the calories are for.' };
+    if (lGrams.trim() && !(g !== undefined && g > 0)) return { missing: 'The weight must be a number above 0.' };
+    if (isWeight) return { per100: (k / (lUnit === 'kg' ? amt * 1000 : amt)) * 100 };
+    if (g) return { per100: (k / g) * 100, gramsPerUnit: g / amt };
+    if (isVolume && liquid) {
+      // A liquid given per volume: keep it per 100 ml. Exact whenever it is logged by volume; no weight is invented.
+      return { per100: (k / (amt * (VOLUME_ML[lUnit] as number))) * 100, density: 1, note: 'per 100 ml' };
     }
-    setError(undefined);
-    const nextGramsPer = { ...gramsPer };
-    let per100: number;
-    if (hUnit === 'g' || hUnit === 'kg') {
-      per100 = (k / (hUnit === 'kg' ? amt * 1000 : amt)) * 100;
-    } else if (g > 0) {
-      per100 = (k / g) * 100;
-      nextGramsPer[hUnit] = String(Math.round((g / amt) * 100) / 100);
-    } else if (VOLUME_ML[hUnit]) {
-      const d = parseFloat(density) || 1;
-      per100 = (k / (amt * (VOLUME_ML[hUnit] as number) * d)) * 100;
-    } else {
-      // Count unit with unknown weight: treat one unit as 100 g so calories come out right
-      nextGramsPer[hUnit] = '100';
-      per100 = k / amt;
+    return { missing: `Enter how much ${num(amt, 2)} ${unitLabel(lUnit)} weighs in grams. It is printed next to the serving size, and the app never guesses a weight.` };
+  }, [lKcal, lAmount, lUnit, lGrams, isWeight, isVolume, liquid]);
+
+  const onName = (v: string) => {
+    setName(v);
+    if (isNew && !allergensTouched) setAllergens(guessAllergens(v));
+    if (isNew && !typeTouched) {
+      const guess = categoryFromName(v);
+      setType(typeOf(guess, guess === 'formula' ? foodPrep({ name: v }) : undefined));
     }
-    setKcal100(String(Math.round(per100 * 10) / 10));
-    setGramsPer(nextGramsPer);
-    return per100;
   };
 
   const save = async () => {
-    let per100 = parseFloat(kcal100);
-    if (showHelper && hKcal) per100 = applyHelper() ?? per100;
-    if (!name.trim()) return setError('Give the food a name');
-    if (!(per100 >= 0)) return setError('Enter calories per 100 g, or use the label helper');
+    if (saving) return;
+    if (!name.trim()) return setError('Give the food a name.');
+    let per100: number | undefined;
+    let nextGramsPer = { ...gramsPer };
+    let nextDensity = density.trim() ? parseAmount(density) : undefined;
+    if (mode === 'label') {
+      if (fromLabel.per100 === undefined) return setError(fromLabel.missing ?? 'Enter the calories from the label.');
+      per100 = fromLabel.per100;
+      if (fromLabel.gramsPerUnit) nextGramsPer = { ...nextGramsPer, [lUnit]: String(fromLabel.gramsPerUnit) };
+      if (fromLabel.density && !nextDensity) nextDensity = fromLabel.density;
+    } else {
+      per100 = parseAmount(kcal100);
+      if (!(per100 !== undefined && per100 >= 0)) return setError('Enter calories per 100 g as a number, 0 or more.');
+    }
+    if (per100 > 1000) return setError('That is more than 1000 kcal per 100 g, which no food reaches. Check the numbers.');
+    if (density.trim() && !(nextDensity !== undefined && nextDensity > 0 && nextDensity <= 3)) return setError('Density must be between 0 and 3 g per ml.');
+    const code = barcode.replace(/\D/g, '');
+    if (code && (code.length < 6 || code.length > 14)) return setError('A barcode has 6 to 14 digits.');
+    const category: FoodCategory = type === 'breast_milk' ? 'breast_milk' : type === 'solid' ? 'solid' : 'formula';
     const body = {
       name: name.trim(),
       aliases: aliases.split(',').map((a) => a.trim()).filter(Boolean),
       kcalPer100g: per100,
-      density: parseFloat(density) > 0 ? parseFloat(density) : undefined,
+      density: nextDensity ?? null,
       gramsPer: Object.fromEntries(
-        Object.entries(gramsPer)
-          .map(([k, v]) => [k, parseFloat(v ?? '')])
-          .filter(([, v]) => (v as number) > 0)
+        Object.entries(nextGramsPer)
+          .map(([k, v]) => [k, parseAmount(v ?? '')])
+          .filter(([, v]) => typeof v === 'number' && v > 0)
       ),
       allergens,
+      allergensReviewed: reviewed,
+      category,
+      prep: type === 'formula_powder' ? ('powder' as const) : type === 'formula_prepared' ? ('prepared' as const) : null,
+      favorite,
+      // A person typed these from their own package, so they stop being a generic estimate
+      estimated: false,
+      label:
+        mode === 'label'
+          ? { kcal: parseAmount(lKcal) as number, qty: parseAmount(lAmount) as number, unit: lUnit, ...(lGrams.trim() ? { grams: parseAmount(lGrams) as number } : {}) }
+          : null,
       notes: notes.trim() || undefined,
-      barcode: barcode.replace(/\D/g, '') || undefined,
+      barcode: code || undefined,
       ...(isNew && initial?.barcode ? { source: 'barcode' as const } : {}),
     };
     setSaving(true);
+    setError(undefined);
     try {
       const res = isNew
         ? await apiClient.post<ApiResponse<Food>>('/foods', body)
@@ -119,75 +188,81 @@ export function FoodForm({ food, initial, onSaved, onCancel }: FoodFormProps) {
 
   return (
     <div className="flex flex-col gap-4">
-      <label className="label flex flex-col gap-1.5">
-        Name
-        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Gerber barley cereal" />
-      </label>
-      <label className="label flex flex-col gap-1.5">
-        Other names (comma separated)
-        <input className="input" value={aliases} onChange={(e) => setAliases(e.target.value)} placeholder="barley pouch, barley mix" />
-      </label>
+      <Field label="Name">
+        <input data-autofocus={isNew && !initial?.name ? true : undefined} className="input" value={name} onChange={(e) => onName(e.target.value)} placeholder="e.g. Gerber barley cereal" autoComplete="off" />
+      </Field>
 
-      {showHelper ? (
-        <fieldset className="flex flex-col gap-2 rounded-2xl bg-primary-50 p-3">
-          <legend className="sr-only">Calories from a label</legend>
-          <p className="text-[13px] font-medium text-primary-800">Calories from the label</p>
-          <div className="grid grid-cols-[1fr_auto_1fr_1fr] items-center gap-2">
-            <input className="input" inputMode="decimal" aria-label="Calories" placeholder="kcal" value={hKcal} onChange={(e) => setHKcal(e.target.value)} />
-            <span className="text-sm text-slate-600">per</span>
-            <input className="input" inputMode="decimal" aria-label="Amount" value={hAmount} onChange={(e) => setHAmount(e.target.value)} />
-            <select className="input px-2" aria-label="Unit" value={hUnit} onChange={(e) => setHUnit(e.target.value as Unit)}>
-              {UNITS.map((u) => (
-                <option key={u} value={u}>{UNIT_LABELS[u]}</option>
-              ))}
-            </select>
-          </div>
-          {hUnit !== 'g' && hUnit !== 'kg' && (
-            <label className="flex items-center gap-2 text-[13px] text-slate-700">
-              Weighs (optional)
-              <input className="input h-10 w-24" inputMode="decimal" value={hGrams} onChange={(e) => setHGrams(e.target.value)} placeholder="g" />
-              g
-            </label>
-          )}
-          <button type="button" className="btn-secondary self-start text-sm" onClick={applyHelper}>
-            Work out kcal per 100 g
-          </button>
-        </fieldset>
-      ) : (
-        <button type="button" className="self-start text-sm font-medium text-primary-700" onClick={() => setShowHelper(true)}>
-          Enter calories from a label instead
-        </button>
-      )}
-
-      <label className="label flex flex-col gap-1.5">
-        Calories per 100 g
-        <input className="input" inputMode="decimal" value={kcal100} onChange={(e) => setKcal100(e.target.value)} />
-      </label>
-
-      <details className="rounded-2xl ring-1 ring-slate-200">
-        <summary className="cursor-pointer px-3 py-3 text-[13px] font-medium text-slate-700">Portion weights (g)</summary>
-        <div className="grid grid-cols-3 gap-2 px-3 pb-3">
-          {WEIGHT_UNITS.map((u) => (
-            <label key={u} className="flex flex-col gap-1 text-xs text-slate-600">
-              1 {UNIT_LABELS[u]}
-              <input
-                className="input h-10"
-                inputMode="decimal"
-                value={gramsPer[u] ?? ''}
-                placeholder={COUNT_UNITS.includes(u) ? '' : 'auto'}
-                onChange={(e) => setGramsPer({ ...gramsPer, [u]: e.target.value })}
-              />
-            </label>
+      <Field
+        label="Type"
+        hint={
+          type === 'formula_powder'
+            ? 'Used when you log scoops or grams of dry powder.'
+            : type === 'formula_prepared'
+              ? 'Used when you log ml or fl oz of mixed formula.'
+              : undefined
+        }
+      >
+        <select
+          className="input px-3"
+          value={type}
+          onChange={(e) => {
+            setType(e.target.value as FoodType);
+            setTypeTouched(true);
+          }}
+        >
+          {(Object.keys(TYPE_LABELS) as FoodType[]).map((t) => (
+            <option key={t} value={t}>{TYPE_LABELS[t]}</option>
           ))}
-          <label className="flex flex-col gap-1 text-xs text-slate-600">
-            Density g/ml
-            <input className="input h-10" inputMode="decimal" value={density} placeholder="1" onChange={(e) => setDensity(e.target.value)} />
-          </label>
-        </div>
-      </details>
+        </select>
+      </Field>
 
       <div className="flex flex-col gap-2">
-        <span className="label">Allergens</span>
+        <span className="label">Calories</span>
+        <Segmented label="How to enter calories" value={mode} onChange={setMode} options={[{ value: 'label', label: 'From the label' }, { value: 'per100', label: 'Per 100 g' }]} />
+      </div>
+
+      {mode === 'label' ? (
+        <fieldset className="flex flex-col gap-3 rounded-2xl bg-elevated/60 p-3 ring-1 ring-slate-200">
+          <legend className="sr-only">Calories as printed on the package</legend>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,0.8fr)_minmax(0,1.1fr)] items-end gap-2">
+            <label className="flex min-w-0 flex-col gap-1 text-[13px] font-medium text-slate-700">
+              Calories
+              <input className="input num px-3" inputMode="decimal" placeholder="kcal" value={lKcal} onChange={(e) => setLKcal(e.target.value)} />
+            </label>
+            <span className="pb-3.5 text-sm text-slate-600">per</span>
+            <label className="flex min-w-0 flex-col gap-1 text-[13px] font-medium text-slate-700">
+              Amount
+              <input className="input num px-3" inputMode="decimal" value={lAmount} onChange={(e) => setLAmount(e.target.value)} />
+            </label>
+            <label className="flex min-w-0 flex-col gap-1 text-[13px] font-medium text-slate-700">
+              Unit
+              <select className="input px-2" value={lUnit} onChange={(e) => setLUnit(e.target.value as Unit)}>
+                {UNITS.map((u) => (
+                  <option key={u} value={u}>{unitLabel(u)}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {!isWeight && (
+            <label className="flex flex-col gap-1 text-[13px] font-medium text-slate-700">
+              That amount weighs (g){isVolume && liquid ? ', optional' : ''}
+              <input className="input num px-3" inputMode="decimal" value={lGrams} onChange={(e) => setLGrams(e.target.value)} placeholder={COUNT_UNITS.includes(lUnit) ? 'e.g. 113' : 'e.g. 32'} />
+            </label>
+          )}
+          <p role="status" className={cn('text-[13px]', fromLabel.per100 !== undefined ? 'font-semibold text-slate-900' : 'text-slate-600')}>
+            {fromLabel.per100 !== undefined
+              ? `= ${num(fromLabel.per100)} kcal ${fromLabel.note ?? 'per 100 g'}${fromLabel.gramsPerUnit ? `, and 1 ${unitLabel(lUnit)} = ${num(fromLabel.gramsPerUnit, 2)} g` : ''}`
+              : fromLabel.missing ?? 'Type the numbers from the nutrition label. The conversion appears here.'}
+          </p>
+        </fieldset>
+      ) : (
+        <Field label="Calories per 100 g" hint={liquid ? 'For a liquid, per 100 ml is close enough only if you also set its density under Advanced.' : undefined}>
+          <input className="input num" inputMode="decimal" value={kcal100} onChange={(e) => setKcal100(e.target.value)} />
+        </Field>
+      )}
+
+      <fieldset className="flex flex-col gap-2">
+        <legend className="label mb-2">Allergens it contains</legend>
         <div className="flex flex-wrap gap-2">
           {ALLERGENS.map((a) => {
             const on = allergens.includes(a);
@@ -195,26 +270,60 @@ export function FoodForm({ food, initial, onSaved, onCancel }: FoodFormProps) {
               <button
                 key={a}
                 type="button"
-                aria-pressed={on}
-                onClick={() => setAllergens(on ? allergens.filter((x) => x !== a) : [...allergens, a])}
-                className={`h-9 rounded-full px-3 text-sm ${on ? 'bg-mom-600 font-semibold text-white' : 'bg-surface ring-1 ring-slate-300'}`}
+                role="checkbox"
+                aria-checked={on}
+                onClick={() => {
+                  setAllergens(on ? allergens.filter((x) => x !== a) : [...allergens, a]);
+                  setAllergensTouched(true);
+                }}
+                className={cn('min-h-[44px] rounded-full px-3.5 text-sm', on ? 'bg-mom-600 font-semibold text-white' : 'bg-surface text-slate-800 ring-1 ring-slate-300')}
               >
+                {on ? '✓ ' : ''}
                 {allergenLabel(a)}
               </button>
             );
           })}
         </div>
-      </div>
+        <label className="flex min-h-[44px] cursor-pointer items-center gap-3 text-sm">
+          <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary-600" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />
+          <span>I checked these against the ingredients list</span>
+        </label>
+        {!reviewed && <p className="hint -mt-1">Until you tick this, the tags are shown as a guess from the name{allergens.length === 0 ? ', and "none" is not treated as confirmed' : ''}.</p>}
+      </fieldset>
 
-      <label className="label flex flex-col gap-1.5">
-        Barcode (optional)
-        <input className="input" inputMode="numeric" value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="Scan or type the digits" />
-      </label>
-
-      <label className="label flex flex-col gap-1.5">
-        Notes
-        <input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} />
-      </label>
+      <Disclosure summary="Advanced: other names, portion weights, barcode" className="rounded-2xl px-3 ring-1 ring-slate-200">
+        <div className="flex flex-col gap-4 pb-3">
+          <Field label="Other names (comma separated)" hint="What you type in a meal for this food, e.g. barley pouch.">
+            <input className="input" value={aliases} onChange={(e) => setAliases(e.target.value)} placeholder="barley pouch, barley mix" />
+          </Field>
+          <div>
+            <p className="label">Portion weights (g)</p>
+            <p className="hint mb-2">Leave a box empty when you have not weighed it. Spoons and cups then need the density below, and other units ask you when you log.</p>
+            <div className="grid grid-cols-3 gap-2">
+              {WEIGHT_UNITS.map((u) => (
+                <label key={u} className="flex min-w-0 flex-col gap-1 text-[13px] text-slate-700">
+                  1 {unitLabel(u)}
+                  <input className="input num h-11 px-3" inputMode="decimal" value={gramsPer[u] ?? ''} onChange={(e) => setGramsPer({ ...gramsPer, [u]: e.target.value })} />
+                </label>
+              ))}
+              <label className="flex min-w-0 flex-col gap-1 text-[13px] text-slate-700">
+                Density g/ml
+                <input className="input num h-11 px-3" inputMode="decimal" value={density} onChange={(e) => setDensity(e.target.value)} />
+              </label>
+            </div>
+          </div>
+          <Field label="Barcode (optional)">
+            <input className="input num" inputMode="numeric" value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="Digits under the bars" />
+          </Field>
+          <Field label="Notes">
+            <input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} />
+          </Field>
+          <label className="flex min-h-[44px] cursor-pointer items-center gap-3 text-sm">
+            <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary-600" checked={favorite} onChange={(e) => setFavorite(e.target.checked)} />
+            <span className="flex items-center gap-1.5"><Star className="h-4 w-4" aria-hidden /> Favourite: show it first in the food library</span>
+          </label>
+        </div>
+      </Disclosure>
 
       <ErrorText>{error}</ErrorText>
       <div className="flex gap-2">
@@ -223,7 +332,7 @@ export function FoodForm({ food, initial, onSaved, onCancel }: FoodFormProps) {
             Cancel
           </button>
         )}
-        <button type="button" className="btn-primary flex-1" disabled={saving} onClick={save}>
+        <button type="button" className="btn-primary flex-[1.4]" disabled={saving} aria-busy={saving} onClick={save}>
           {saving ? 'Saving…' : isNew ? 'Add food' : 'Save food'}
         </button>
       </div>
