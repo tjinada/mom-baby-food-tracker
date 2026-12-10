@@ -428,6 +428,23 @@ await step('24c spoons can be picked for a food with only a weight', async () =>
   check('24c 2 tbsp at 10 g each is 50 kcal', await has('50 kcal'), (await body()).slice(0, 600));
 });
 
+await step('24e adding a food with only a weight starts on tbsp and asks the spoon weight there', async () => {
+  await fresh(); await api('POST', '/foods', { name: 'Ground beef, cooked', aliases: [], source: 'custom', kcalPer100g: 250, gramsPer: {}, allergens: [] });
+  await p.goto(B + '/log/meal?who=baby'); await w(500);
+  await p.getByRole('button', { name: 'Add an ingredient', exact: true }).click(); await w(400);
+  await p.getByPlaceholder('Search your foods').last().fill('ground beef'); await w(400);
+  const d = p.getByRole('dialog');
+  await d.getByRole('button', { name: /Ground beef, cooked/ }).first().click(); await w(400);
+  check('24e the unit starts on tbsp', await d.getByLabel('Unit').inputValue() === 'tbsp', await d.getByLabel('Unit').inputValue());
+  check('24e the weight of one tbsp is asked, and adding waits for it', await has('How much does 1 tbsp of ground beef, cooked weigh?') && await d.getByRole('button', { name: 'Add to meal' }).isDisabled());
+  await d.getByLabel('Amount', { exact: true }).fill('2'); await p.locator('#spoon-weight').fill('10'); await w(300);
+  check('24e 2 tbsp at 10 g each is 50 kcal', await has('50 kcal for the whole amount'));
+  await d.getByRole('button', { name: 'Add to meal' }).click(); await w(900);
+  const f = (await api('GET', '/foods')).find((x) => x.name === 'Ground beef, cooked');
+  check('24e the spoon weight is remembered on the food', f?.gramsPer?.tbsp === 10, JSON.stringify(f?.gramsPer));
+  check('24e the row shows 2 tbsp and 50 kcal', /2 tbsp/.test(await body()) && await has('50 kcal'));
+});
+
 await step('24d Today: no quick log row, timeline rows open on tap', async () => {
   await seed(); await p.goto(B + '/'); await w(1000);
   check('24d the Quick log row is gone', !(await has('Quick log')) && await p.getByRole('region', { name: 'Quick log' }).count() === 0);

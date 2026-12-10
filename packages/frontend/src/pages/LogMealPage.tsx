@@ -1117,18 +1117,44 @@ function AddIngredientSheet({ open, foods, onClose, onAdd }: { open: boolean; fo
   const units = useMemo<Unit[]>(() => {
     if (!food) return [];
     const base: Unit[] = ['tbsp', 'tsp', 'g', 'ml', 'oz', 'cup'];
-    return [...base, ...COUNT_UNITS].filter((u) => kcalFor(food, 1, u).kcal !== undefined);
+    // Spoons are always offered for a weighed food: the weight of one spoon is asked here once, then remembered
+    return [...base, ...COUNT_UNITS].filter((u) => kcalFor(food, 1, u).kcal !== undefined || (!food.noWeightBasis && (u === 'tbsp' || u === 'tsp')));
   }, [food]);
+  const qc = useQueryClient();
+  const [spoonG, setSpoonG] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [addError, setAddError] = useState<string>();
   const amount = parseAmount(qty);
   const pick = (f: Food) => {
     setFood(f);
     const liquid = foodCategory(f) !== 'solid' && foodPrep(f) !== 'powder';
     const us = (['tbsp', 'tsp', 'g', 'ml', 'oz', 'cup', ...COUNT_UNITS] as Unit[]).filter((u) => kcalFor(f, 1, u).kcal !== undefined);
     // Spoons first: this is how most baby food is measured. A food with no spoon conversion falls back to its label's own unit.
-    setUnit(liquid && us.includes('ml') ? 'ml' : us.includes('tbsp') ? 'tbsp' : f.noWeightBasis && f.perUnit ? f.perUnit.unit : (us[0] ?? 'g'));
+    setUnit(liquid && us.includes('ml') ? 'ml' : f.noWeightBasis && f.perUnit && !us.includes('tbsp') ? f.perUnit.unit : 'tbsp');
     setQty(liquid ? '30' : '1');
+    setSpoonG('');
+    setAddError(undefined);
   };
-  const cals = food && amount !== undefined ? kcalFor(food, amount, unit) : undefined;
+  const known = food && amount !== undefined ? kcalFor(food, amount, unit) : undefined;
+  const needsWeight = !!food && !food.noWeightBasis && (unit === 'tbsp' || unit === 'tsp') && kcalFor(food, 1, unit).kcal === undefined;
+  const g = parseAmount(spoonG);
+  const cals = needsWeight ? (food && amount !== undefined && g !== undefined && g > 0 ? { kcal: (amount * g * food.kcalPer100g) / 100 } : undefined) : known;
+  const add = async () => {
+    if (!food) return;
+    const line = `${num(amount!, 2)} ${unit} ${food.name}`;
+    if (!needsWeight) return onAdd(line, food._id);
+    setBusy(true);
+    setAddError(undefined);
+    try {
+      await apiClient.put(`/foods/${food._id}`, { gramsPer: { ...food.gramsPer, [unit]: g } });
+      await qc.invalidateQueries({ queryKey: keys.foods });
+      onAdd(line, food._id);
+    } catch (e) {
+      setAddError(getErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <Sheet open={open} onClose={onClose} title={food ? food.name : 'Add an ingredient'}>
       {!food ? (
@@ -1164,14 +1190,24 @@ function AddIngredientSheet({ open, foods, onClose, onAdd }: { open: boolean; fo
               </select>
             </Field>
           </div>
+          {needsWeight && (
+            <div className="flex flex-col gap-1.5 rounded-2xl bg-amber-50 p-3">
+              <label className="text-sm font-semibold text-amber-900" htmlFor="spoon-weight">
+                How much does 1 {unitLabel(unit)} of {food.name.toLowerCase()} weigh?
+              </label>
+              <input id="spoon-weight" className="input num" inputMode="decimal" placeholder="grams" value={spoonG} onChange={(e) => setSpoonG(e.target.value)} />
+              <p className="text-[13px] text-amber-900">Weigh one level spoon on a kitchen scale. This is asked once and remembered for this food.</p>
+            </div>
+          )}
+          <FieldError>{addError}</FieldError>
           <p className="num text-sm text-slate-700" aria-live="polite">
-            {cals?.kcal !== undefined ? `${kcal(cals.kcal)} kcal for the whole amount` : 'Enter an amount'}
+            {cals?.kcal !== undefined ? `${kcal(cals.kcal)} kcal for the whole amount` : needsWeight ? `Enter the weight of 1 ${unitLabel(unit)} to see the calories.` : 'Enter an amount'}
           </p>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" className="btn-secondary" onClick={() => setFood(undefined)}>
               Back
             </button>
-            <button type="button" className="btn-primary" disabled={!cals || !(amount! > 0)} onClick={() => onAdd(`${num(amount!, 2)} ${unit} ${food.name}`, food._id)}>
+            <button type="button" className="btn-primary" disabled={busy || cals?.kcal === undefined || !(amount! > 0)} onClick={add}>
               Add to meal
             </button>
           </div>
