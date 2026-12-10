@@ -108,6 +108,8 @@ export function LogMealPage() {
   const [prepTouched, setPrepTouched] = useState(false);
   const setPrepQty = (v: string) => { setPrepQtyRaw(v); setPrepTouched(v.trim() !== ''); };
   const [eatenQty, setEatenQty] = useState('');
+  // The total box stays out of the way while the ingredients give the total
+  const [totalOpen, setTotalOpen] = useState(false);
   // The list box is for pasting a texted note; adding by search is the main way
   const [pasteOpen, setPasteOpen] = useState(false);
   const [amountUnit, setAmountUnit] = useState<Unit>('tbsp');
@@ -261,6 +263,7 @@ export function LogMealPage() {
   }, [lines, amountUnit]);
   const prepText = prepTouched ? prepQty : autoPrep !== undefined ? String(autoPrep) : '';
   const prep = parseAmount(prepText);
+  const showTotal = totalOpen || prepTouched || autoPrep === undefined;
   const eatenAmt = parseAmount(eatenQty);
   const pct = customPct.trim() === '' ? undefined : parseAmount(customPct);
   const bowlGroup: ConsumptionGroup =
@@ -635,7 +638,7 @@ export function LogMealPage() {
                   />
                 </div>
               ) : (
-                <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
+                <div className={cn('grid items-end gap-2', showTotal ? 'grid-cols-[1fr_auto_1fr]' : 'grid-cols-[1fr_auto]')}>
                   <Field label="Baby ate">
                     <input className="input num" inputMode="decimal" value={eatenQty} aria-invalid={!!groupProblem(0) || undefined} onChange={(e) => { touch(); setEatenQty(e.target.value); }} placeholder="4" />
                   </Field>
@@ -646,9 +649,11 @@ export function LogMealPage() {
                       ))}
                     </select>
                   </Field>
+                  {showTotal && (
                   <Field label="Total you mixed">
                     <input className="input num" inputMode="decimal" value={prepText} onChange={(e) => { touch(); setPrepQtyRaw(e.target.value); setPrepTouched(true); }} placeholder="8" />
                   </Field>
+                  )}
                 </div>
               )}
               <FieldError>{groupProblem(0)}</FieldError>
@@ -660,7 +665,7 @@ export function LogMealPage() {
               {bowlMode === 'amount' && (
                 <p className="hint">
                   {!prepTouched && autoPrep !== undefined
-                    ? `The total is the ingredients added up (${num(autoPrep, 2)} ${unitLabel(amountUnit)}). Change it only if the finished mix came out bigger or smaller.`
+                    ? `Out of ${num(autoPrep, 2)} ${unitLabel(amountUnit)} mixed, added up from the ingredients. Count only what he swallowed. What stayed in his bowl or the pot is left out.`
                     : prepTouched && autoPrep !== undefined && prep !== undefined && prep < autoPrep
                       ? `The ingredients add up to ${num(autoPrep, 2)} ${unitLabel(amountUnit)}, and you entered less. Enter everything you mixed, not only the part you served him.`
                       : prepTouched && autoPrep !== undefined && prep !== autoPrep
@@ -669,8 +674,13 @@ export function LogMealPage() {
                   The calories are shared evenly through the mix.
                 </p>
               )}
-              {bowlMode === 'amount' && prepTouched && autoPrep !== undefined && prep !== autoPrep && (
-                <button type="button" className="btn-ghost min-h-[44px] self-start text-sm" onClick={() => { touch(); setPrepQty(''); }}>
+              {bowlMode === 'amount' && !showTotal && (
+                <button type="button" className="btn-ghost min-h-[44px] self-start text-sm" onClick={() => setTotalOpen(true)}>
+                  The mix came out a different size
+                </button>
+              )}
+              {bowlMode === 'amount' && autoPrep !== undefined && showTotal && (!prepTouched || prep !== autoPrep) && (
+                <button type="button" className="btn-ghost min-h-[44px] self-start text-sm" onClick={() => { touch(); setPrepQty(''); setTotalOpen(false); }}>
                   Use {num(autoPrep, 2)} {unitLabel(amountUnit)} from the ingredients
                 </button>
               )}
@@ -699,7 +709,7 @@ export function LogMealPage() {
               <div className="flex flex-col items-end gap-1">
                 {unknown > 0 && <Badge tone="warn">+ {unknown} unknown</Badge>}
                 {entry.kcalEstimated && <Badge>Estimate</Badge>}
-                {bowlLines.length > 0 && !amountIncomplete && <span className="num text-sm text-slate-600">{Math.round(bowlFraction * 100)}% of bowl</span>}
+                {bowlLines.length > 0 && !amountIncomplete && <span className="num text-sm text-slate-600">{Math.round(bowlFraction * 100)}% of {bowlMode === 'amount' ? 'the mix' : 'bowl'}</span>}
               </div>
             </div>
             <Disclosure summary={<><Calculator className="h-4 w-4" aria-hidden /> How calculated</>} className="mt-1">
