@@ -71,7 +71,7 @@ await step('03b eaten more than prepared is rejected', async () => {
   await fresh(); await p.goto(B + '/log/meal?who=baby'); await w(500);
   await fillMeal('2 tbsp rice cereal'); await w(600);
   await p.getByRole('radio', { name: 'Spoons' }).click(); await w(200);
-  await p.getByLabel('Out of a bowl of', { exact: true }).fill('4'); await p.getByLabel('Baby ate', { exact: true }).fill('5'); await w(400);
+  await p.getByLabel('Total you mixed', { exact: true }).fill('4'); await p.getByLabel('Baby ate', { exact: true }).fill('5'); await w(400);
   check('03b message explains', /more than|cannot be more/i.test(await body()), (await body()).slice(300, 700));
   await p.locator('button.btn-primary').last().click(); await w(500);
   check('03b nothing saved', (await dump()).entries.length === 0);
@@ -182,7 +182,7 @@ await step('10+11 saved meal with batch amount', async () => {
   check('10 opening the list logs nothing', (await dump()).entries.length === 0);
   await p.getByRole('button', { name: 'Use this meal' }).click(); await w(1000);
   check('10 still nothing logged after opening the draft', (await dump()).entries.length === 0);
-  check('11 prepared amount comes from the recipe', (await p.getByLabel('Out of a bowl of', { exact: true }).inputValue()) === '6', await p.getByLabel('Out of a bowl of', { exact: true }).inputValue().catch(() => 'no field'));
+  check('11 prepared amount comes from the recipe', (await p.getByLabel('Total you mixed', { exact: true }).inputValue()) === '6', await p.getByLabel('Total you mixed', { exact: true }).inputValue().catch(() => 'no field'));
   await p.getByLabel('Baby ate', { exact: true }).fill('3'); await w(500);
   // whole = 30 + 34.67 + 13.35 = 78.02 ; half = 39.0
   const label = await p.locator('button.btn-primary').last().innerText();
@@ -419,15 +419,17 @@ await step('25 mixed bowl: ingredients, then how much baby ate', async () => {
   await fillMeal('1 tbsp rice cereal\n4 tbsp prepared formula\n1 tbsp almond butter\n1 tbsp water\n1 tbsp banana puree'); await w(900);
   check('25 asks how much baby ate, in plain words', await has('How much did baby eat?') && !(await has('Mixed into one bowl')) && await p.getByRole('radio', { name: 'Part of the bowl' }).count() === 1);
   await p.getByRole('radio', { name: 'Spoons' }).click(); await w(300);
-  check('25 the bowl size is filled in from the ingredients', await p.getByLabel('Out of a bowl of', { exact: true }).inputValue() === '8' && await has('ingredients added up (8 tbsp)'), await p.getByLabel('Out of a bowl of', { exact: true }).inputValue());
+  check('25 the bowl size is filled in from the ingredients', await p.getByLabel('Total you mixed', { exact: true }).inputValue() === '8' && await has('ingredients added up (8 tbsp)'), await p.getByLabel('Total you mixed', { exact: true }).inputValue());
   await p.getByLabel('Baby ate', { exact: true }).fill('4'); await w(500);
   const whole = Number(/Whole bowl: (\d+) kcal/.exec(await body())?.[1]);
   const btn = await p.locator('button.btn-primary').last().innerText();
-  check('25 4 of 8 tbsp is half the bowl', await has('4 of 8 tbsp eaten · 50% of the bowl') && Math.abs(Number(/(\d+) kcal/.exec(btn)?.[1]) - whole / 2) <= 1, btn + ' / whole ' + whole);
-  await p.getByLabel('Out of a bowl of', { exact: true }).fill('10'); await w(400);
-  check('25 a different finished bowl size can be typed, and put back', await has('40% of the bowl') && await p.getByRole('button', { name: 'Use 8 tbsp from the ingredients' }).count() === 1);
+  check('25 4 of 8 tbsp is half the bowl', await has('4 of 8 tbsp eaten · 50% of everything mixed') && Math.abs(Number(/(\d+) kcal/.exec(btn)?.[1]) - whole / 2) <= 1, btn + ' / whole ' + whole);
+  await p.getByLabel('Total you mixed', { exact: true }).fill('10'); await w(400);
+  check('25 a different finished bowl size can be typed, and put back', await has('40% of everything mixed') && await p.getByRole('button', { name: 'Use 8 tbsp from the ingredients' }).count() === 1);
+  await p.getByLabel('Total you mixed', { exact: true }).fill('4'); await w(400);
+  check('25 a total smaller than the ingredients is questioned', await has('Enter everything you mixed, not only the part you served him'));
   await p.getByRole('button', { name: 'Use 8 tbsp from the ingredients' }).click(); await w(400);
-  check('25 back to the ingredients total', await p.getByLabel('Out of a bowl of', { exact: true }).inputValue() === '8' && await has('50% of the bowl'));
+  check('25 back to the ingredients total', await p.getByLabel('Total you mixed', { exact: true }).inputValue() === '8' && await has('50% of everything mixed'));
   await p.locator('button.btn-primary').last().click(); await w(900);
   const e = (await dump()).entries[0];
   check('25 saved as 4 of 8 tbsp', e && e.groups[0].prepared.qty === 8 && e.groups[0].eaten.qty === 4 && Math.abs(e.fractionEaten - 0.5) < 1e-9, JSON.stringify(e?.groups));

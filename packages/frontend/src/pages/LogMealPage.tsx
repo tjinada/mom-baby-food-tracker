@@ -646,7 +646,7 @@ export function LogMealPage() {
                       ))}
                     </select>
                   </Field>
-                  <Field label="Out of a bowl of">
+                  <Field label="Total you mixed">
                     <input className="input num" inputMode="decimal" value={prepText} onChange={(e) => { touch(); setPrepQtyRaw(e.target.value); setPrepTouched(true); }} placeholder="8" />
                   </Field>
                 </div>
@@ -654,17 +654,19 @@ export function LogMealPage() {
               <FieldError>{groupProblem(0)}</FieldError>
               {bowlMode === 'amount' && !groupProblem(0) && prep !== undefined && eatenAmt !== undefined && (
                 <p className="num text-sm text-slate-700">
-                  {num(eatenAmt, 2)} of {num(prep, 2)} {unitLabel(amountUnit)} eaten · {Math.round(bowlFraction * 100)}% of the bowl
+                  {num(eatenAmt, 2)} of {num(prep, 2)} {unitLabel(amountUnit)} eaten · {Math.round(bowlFraction * 100)}% of everything mixed
                 </p>
               )}
               {bowlMode === 'amount' && (
                 <p className="hint">
                   {!prepTouched && autoPrep !== undefined
-                    ? `The bowl size is the ingredients added up (${num(autoPrep, 2)} ${unitLabel(amountUnit)}). Change it if the finished bowl came out bigger or smaller.`
-                    : prepTouched && autoPrep !== undefined && prep !== autoPrep
-                      ? `The ingredients add up to ${num(autoPrep, 2)} ${unitLabel(amountUnit)}. You entered a different bowl size, and that is what is used.`
-                      : 'Enter how big the finished bowl was, in the same spoon you counted with.'}{' '}
-                  The calories are shared evenly through the bowl.
+                    ? `The total is the ingredients added up (${num(autoPrep, 2)} ${unitLabel(amountUnit)}). Change it only if the finished mix came out bigger or smaller.`
+                    : prepTouched && autoPrep !== undefined && prep !== undefined && prep < autoPrep
+                      ? `The ingredients add up to ${num(autoPrep, 2)} ${unitLabel(amountUnit)}, and you entered less. Enter everything you mixed, not only the part you served him.`
+                      : prepTouched && autoPrep !== undefined && prep !== autoPrep
+                        ? `The ingredients add up to ${num(autoPrep, 2)} ${unitLabel(amountUnit)}. You entered a different total, and that is what is used.`
+                        : 'Enter how much the whole mix came to, in the same spoon you counted with, not only the part you served him.'}{' '}
+                  The calories are shared evenly through the mix.
                 </p>
               )}
               {bowlMode === 'amount' && prepTouched && autoPrep !== undefined && prep !== autoPrep && (
