@@ -8,6 +8,7 @@ const ctx = await b.newContext({ viewport: { width, height: 844 }, deviceScaleFa
 const p = await ctx.newPage(); p.setDefaultTimeout(8000);
 const errs = []; p.on('pageerror', e => errs.push(String(e))); p.on('console', m => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errs.push(m.text()));
 const w = ms => p.waitForTimeout(ms);
+const fillMeal = async (t) => { const box = p.locator('#meal-text'); if (!(await box.isVisible())) await p.getByRole('button', { name: 'Paste or type a list' }).click(); await box.fill(t); };
 const shot = async (name, full = true) => { const over = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth); if (over > 0) console.log(`OVERFLOW ${name}: ${over}px`); await p.screenshot({ path: `./shots/${scheme}-${width}-${name}.png`, fullPage: full }); console.log('shot', name); };
 const pages = {
   '01-today': async () => { await p.goto(B + '/'); await w(900); await shot('01-today'); },
@@ -19,7 +20,7 @@ const pages = {
   '07-saved-meals': async () => { await p.goto(B + '/foods?tab=meals'); await w(800); await shot('07-saved-meals'); },
   '08-food-library': async () => { await p.goto(B + '/foods'); await w(800); await shot('08-food-library', false); },
   '09-add-food': async () => { await p.goto(B + '/foods'); await w(600); await p.getByRole('button', { name: 'Add food' }).click(); await w(500); await p.getByLabel('Name', { exact: true }).fill('Oat and banana pouch'); await p.getByLabel('Calories', { exact: true }).fill('70'); await p.getByLabel('Unit').selectOption('pouch'); await p.getByLabel(/That amount weighs/).fill('113'); await w(300); await shot('09-add-food', false); },
-  '10-mom-meal': async () => { await p.goto(B + '/log/meal?who=mom'); await w(600); await p.fill('textarea', '0.5 cup tofu\n1 cup rice\n1 tbsp peanut butter'); await w(900); await shot('10-mom-meal'); },
+  '10-mom-meal': async () => { await p.goto(B + '/log/meal?who=mom'); await w(600); await fillMeal('0.5 cup tofu\n1 cup rice\n1 tbsp peanut butter'); await w(900); await shot('10-mom-meal'); },
   '11-reaction': async () => { await p.goto(B + '/log/reaction'); await w(900); await shot('11-reaction'); },
   '12-exposure': async () => { await p.goto(B + `/log/reaction?id=${rx._id}`); await w(1200); await shot('12-exposure'); },
   '13-insights': async () => { await p.goto(B + '/insights'); await w(1000); await shot('13-insights'); },

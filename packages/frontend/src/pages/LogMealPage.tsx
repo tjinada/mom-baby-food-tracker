@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Bookmark, Calculator, Check, HelpCircle, Plus, RotateCcw, ScanBarcode, Search } from 'lucide-react';
+import { AlertCircle, Bookmark, Calculator, Check, HelpCircle, Plus, RotateCcw, ScanBarcode, Search, Trash2 } from 'lucide-react';
 import {
   ALLERGENS,
   COUNT_UNITS,
@@ -104,6 +104,8 @@ export function LogMealPage() {
   const [customPct, setCustomPct] = useState('');
   const [prepQty, setPrepQty] = useState('');
   const [eatenQty, setEatenQty] = useState('');
+  // The list box is for pasting a texted note; adding by search is the main way
+  const [pasteOpen, setPasteOpen] = useState(false);
   const [amountUnit, setAmountUnit] = useState<Unit>('tbsp');
   const [time, setTime] = useState(() => defaultEntryTime(params.get('date')));
   const [notes, setNotes] = useState('');
@@ -420,6 +422,25 @@ export function LogMealPage() {
     setManual(({ [line.raw]: _, ...rest }) => rest);
   };
 
+  /** Take one ingredient out of the meal. Nothing else changes. */
+  const removeLine = (line: LineView) => {
+    touch();
+    setLineSheet(undefined);
+    setText((t) => {
+      const rows = t.split('\n');
+      const at = rows.findIndex((r) => r.trim() === line.raw.trim());
+      if (at >= 0) rows.splice(at, 1);
+      return rows.join('\n');
+    });
+    // Another identical line keeps its settings
+    if (lines.filter((l) => l.raw === line.raw).length > 1) return;
+    const drop = <T,>({ [line.raw]: _, ...rest }: Record<string, T>): Record<string, T> => rest;
+    setPins(drop);
+    setSeparate(drop);
+    setOverrides(drop);
+    setManual(drop);
+  };
+
   const addLine = (lineText: string, foodId?: string) => {
     touch();
     setText((t) => (t.trim() ? `${t.replace(/\s+$/, '')}\n${lineText}` : lineText));
@@ -484,17 +505,23 @@ export function LogMealPage() {
         </div>
       )}
 
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-end justify-between gap-2">
-          <label htmlFor="meal-text" className="label">
-            {isBaby ? 'Ingredients, one per line' : 'What mom ate, one food per line'}
-          </label>
-          {isBaby && (
-            <button type="button" className="btn-ghost min-h-[44px] text-sm" onClick={() => setAddOpen(true)}>
-              <Plus className="h-4 w-4" aria-hidden /> Search and add
-            </button>
-          )}
+      {isBaby && (
+        <div className="flex flex-col gap-2">
+          <h2 className="label">Ingredients</h2>
+          <button type="button" className={cn(lines.length ? 'btn-secondary' : 'btn-primary')} onClick={() => setAddOpen(true)}>
+            <Plus className="h-5 w-5" aria-hidden /> {lines.length ? 'Add another ingredient' : 'Add an ingredient'}
+          </button>
+          {lines.length === 0 && !pasteOpen && <p className="hint">Search your foods and add them one at a time. Tap an ingredient afterwards to change its amount or remove it.</p>}
+          <button type="button" className="btn-ghost min-h-[44px] self-start text-sm" aria-expanded={pasteOpen} aria-controls="meal-text-box" onClick={() => setPasteOpen((o) => !o)}>
+            {pasteOpen ? 'Hide the list box' : 'Paste or type a list'}
+          </button>
         </div>
+      )}
+
+      <div id="meal-text-box" className={cn('flex flex-col gap-1.5', isBaby && !pasteOpen && 'hidden')}>
+        <label htmlFor="meal-text" className="label">
+          {isBaby ? 'Ingredients, one per line' : 'What mom ate, one food per line'}
+        </label>
         <textarea
           id="meal-text"
           ref={textRef}
@@ -505,14 +532,14 @@ export function LogMealPage() {
           aria-describedby="meal-text-hint"
         />
         <p id="meal-text-hint" className="hint">
-          {isBaby ? 'Type or paste the way you would text it. A separate bottle is quicker from Log, then Breast milk or Formula.' : 'No amounts needed. Likely allergens are tagged from the words; tap a line to check them.'}
+          {isBaby ? 'Type or paste the way you would text it. It stays in step with the ingredients below. A separate bottle is quicker from Log, then Breast milk or Formula.' : 'No amounts needed. Likely allergens are tagged from the words; tap a line to check them.'}
         </p>
       </div>
 
       {foodsLoading && lines.length > 0 && <Skeleton className="h-24" />}
 
       {lines.length > 0 && !foodsLoading && (
-        <section className="card divide-y divide-slate-100 overflow-hidden" aria-label={isBaby ? 'Ingredients' : 'Foods and allergens'}>
+        <section id="meal-rows" className="card scroll-mt-4 divide-y divide-slate-100 overflow-hidden" aria-label={isBaby ? 'Ingredients' : 'Foods and allergens'}>
           {lines.map((l) =>
             isBaby ? (
               <BabyRow key={`${l.raw}-${l.index}`} l={l} hasBowl={lines.length > 1} onOpen={() => setLineSheet(l)} onPrep={(p) => choosePrep(l, p)} />
@@ -550,7 +577,7 @@ export function LogMealPage() {
                 Known so far: <span className="num font-semibold">{kcal(entry.wholeKcal)} kcal</span> prepared. Items without calories are kept as unknown, never counted as zero.
               </p>
               {firstUnresolved && (
-                <button type="button" className="btn-secondary self-start" onClick={() => (firstUnresolved.problem === 'needs_prep' ? textRef.current?.scrollIntoView({ block: 'center' }) : setLineSheet(firstUnresolved))}>
+                <button type="button" className="btn-secondary self-start" onClick={() => (firstUnresolved.problem === 'needs_prep' ? document.getElementById('meal-rows')?.scrollIntoView({ block: 'center' }) : setLineSheet(firstUnresolved))}>
                   Resolve items
                 </button>
               )}
@@ -732,6 +759,7 @@ export function LogMealPage() {
         onClose={() => setLineSheet(undefined)}
         onPin={pinFood}
         onAmount={changeAmount}
+        onRemove={removeLine}
         onManual={(l, k) => {
           touch();
           setManual((m) => ({ ...m, [l.raw]: k }));
@@ -803,6 +831,7 @@ function LineSheet({
   onClose,
   onPin,
   onAmount,
+  onRemove,
   onManual,
 }: {
   line?: LineView;
@@ -813,6 +842,7 @@ function LineSheet({
   onClose: () => void;
   onPin: (l: LineView, f: Food, remember: boolean) => void;
   onAmount: (l: LineView, qty: number, unit: Unit) => void;
+  onRemove: (l: LineView) => void;
   onManual: (l: LineView, kcal: number) => void;
 }) {
   const [q, setQ] = useState('');
@@ -924,6 +954,9 @@ function LineSheet({
               Use
             </button>
           </div>
+          <button type="button" className="btn-danger" onClick={() => onRemove(line)}>
+            <Trash2 className="h-4 w-4" aria-hidden /> Remove from this meal
+          </button>
         </div>
       )}
     </Sheet>

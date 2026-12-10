@@ -37,6 +37,7 @@ const inspect = () => {
 for (const scheme of ['dark', 'light']) for (const width of [320, 375, 390, 430]) {
   if (scheme === 'light' && width !== 320 && width !== 390) continue;
   const p = await (await b.newContext({ viewport: { width, height: 800 }, colorScheme: scheme, timezoneId: 'America/Toronto' })).newPage(); p.setDefaultTimeout(5000);
+const fillMeal = async (t) => { const box = p.locator('#meal-text'); if (!(await box.isVisible())) await p.getByRole('button', { name: 'Paste or type a list' }).click(); await box.fill(t); };
   const w = (ms) => p.waitForTimeout(ms);
   const run = async (name) => { const r = await p.evaluate(inspect); for (const k of Object.keys(r)) for (const x of r[k]) { const key = `${k}|${x.replace(/\d+x\d+|right \d+|page \d+/, '')}|${scheme}`; totals[k]++; if (!seen.has(key)) { seen.add(key); console.log(`${k.toUpperCase()} [${scheme} ${width}] ${name}: ${x}`); } } };
   const go = async (u, name, after) => { try { await p.goto(B + u); await w(800); if (after) { await after(); await w(500); } await run(name); } catch (e) { console.log(`ERROR ${name} [${scheme} ${width}]: ${String(e).split('\n')[0]}`); } };
@@ -46,9 +47,9 @@ for (const scheme of ['dark', 'light']) for (const width of [320, 375, 390, 430]
   await go('/log/milk?type=formula', 'formula');
   await go('/log/milk?type=nursing', 'nursing');
   await go(`/log/meal?who=baby&saved=${meal._id}`, 'solid-meal');
-  await go('/log/meal?who=baby', 'meal-typed', async () => { await p.fill('textarea', '3.5 tbsp formula\n2 tbsp mystery stew\n120 ml breast milk\n1 tbsp banana puree'); });
-  await go('/log/meal?who=baby', 'line-sheet', async () => { await p.fill('textarea', '2 tbsp mystery stew'); await w(500); await p.getByRole('button', { name: /mystery stew/ }).click(); });
-  await go('/log/meal?who=mom', 'mom-meal', async () => { await p.fill('textarea', '0.5 cup tofu\n1 tbsp peanut butter'); });
+  await go('/log/meal?who=baby', 'meal-typed', async () => { await fillMeal('3.5 tbsp formula\n2 tbsp mystery stew\n120 ml breast milk\n1 tbsp banana puree'); });
+  await go('/log/meal?who=baby', 'line-sheet', async () => { await fillMeal('2 tbsp mystery stew'); await w(500); await p.getByRole('button', { name: /mystery stew/ }).click(); });
+  await go('/log/meal?who=mom', 'mom-meal', async () => { await fillMeal('0.5 cup tofu\n1 tbsp peanut butter'); });
   await go('/log/reaction', 'reaction');
   await go(`/log/reaction?id=${rx._id}`, 'reaction-edit');
   await go('/insights', 'insights', () => p.getByText('Show the numbers as a table').click());

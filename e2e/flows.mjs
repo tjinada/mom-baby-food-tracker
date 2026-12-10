@@ -8,6 +8,7 @@ const p = await ctx.newPage(); p.setDefaultTimeout(6000);
 const errs = []; p.on('pageerror', e => errs.push(String(e))); p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text()) && errs.push(m.text()));
 p.on('dialog', d => { errs.push('NATIVE DIALOG: ' + d.message()); d.dismiss(); });
 const w = ms => p.waitForTimeout(ms);
+const fillMeal = async (t) => { const box = p.locator('#meal-text'); if (!(await box.isVisible())) await p.getByRole('button', { name: 'Paste or type a list' }).click(); await box.fill(t); };
 const body = () => p.evaluate(() => document.body.innerText.replace(/\s+/g, ' '));
 const has = async (t) => (await body()).includes(t);
 const dump = async () => (await api('GET', '/_dump'));
@@ -17,7 +18,7 @@ const fresh = async () => { await api('POST', '/_reset'); await api('PUT', '/set
 
 await step('01 formula is never guessed', async () => {
   await fresh(); await p.goto(B + '/log/meal?who=baby'); await w(500);
-  await p.fill('textarea', '3.5 tbsp formula'); await w(600);
+  await fillMeal('3.5 tbsp formula'); await w(600);
   check('01 asks prepared or powder', await p.getByRole('button', { name: 'Prepared (liquid)' }).count() === 1 && await p.getByRole('button', { name: 'Dry powder' }).count() === 1);
   const btn = p.locator('button.btn-primary').last(); const label = await btn.innerText();
   check('01 no calorie total before the choice', !/\d+ kcal/.test(label), label);
@@ -26,16 +27,16 @@ await step('01 formula is never guessed', async () => {
   await p.getByRole('button', { name: 'Prepared (liquid)' }).click(); await w(500);
   const prepared = await p.locator('button.btn-primary').last().innerText();
   check('01 prepared 3.5 tbsp = 35 kcal', /35 kcal/.test(prepared), prepared);
-  await p.fill('textarea', '3.5 tbsp formula powder'); await w(600);
+  await fillMeal('3.5 tbsp formula powder'); await w(600);
   const powder = await p.locator('button.btn-primary').last().innerText();
   check('01 powder 3.5 tbsp = 143 kcal', /143 kcal/.test(powder), powder);
-  await p.fill('textarea', '2 scoops formula'); await w(600);
+  await fillMeal('2 scoops formula'); await w(600);
   check('01 scoops mean powder without asking', await p.getByRole('button', { name: 'Prepared (liquid)' }).count() === 0 && /89 kcal/.test(await p.locator('button.btn-primary').last().innerText()), await p.locator('button.btn-primary').last().innerText());
 });
 
 await step('02 unknown is not zero', async () => {
   await fresh(); await p.goto(B + '/log/meal?who=baby'); await w(500);
-  await p.fill('textarea', '2 tbsp mystery stew\n1 tbsp banana puree'); await w(700);
+  await fillMeal('2 tbsp mystery stew\n1 tbsp banana puree'); await w(700);
   check('02 status says incomplete', await has('Calories incomplete'));
   const btn = p.locator('button.btn-primary').last();
   check('02 button names the unknown', (await btn.innerText()) === 'Save with unknown calories', await btn.innerText());
@@ -51,7 +52,7 @@ await step('02 unknown is not zero', async () => {
 
 await step('03 bowl and bottle have their own share', async () => {
   await fresh(); await p.goto(B + '/log/meal?who=baby'); await w(500);
-  await p.fill('textarea', '2 tbsp rice cereal\n1 tbsp banana puree\n120 ml breast milk'); await w(700);
+  await fillMeal('2 tbsp rice cereal\n1 tbsp banana puree\n120 ml breast milk'); await w(700);
   await p.getByRole('button', { name: /^Breast milk 120 ml/ }).click(); await w(400);
   await p.getByRole('radio', { name: /separate/i }).click(); await w(200);
   const done = p.getByRole('button', { name: /^(Done|Apply|Save)$/ }); if (await done.count()) await done.first().click(); else await p.keyboard.press('Escape'); await w(400);
@@ -68,7 +69,7 @@ await step('03 bowl and bottle have their own share', async () => {
 
 await step('03b eaten more than prepared is rejected', async () => {
   await fresh(); await p.goto(B + '/log/meal?who=baby'); await w(500);
-  await p.fill('textarea', '2 tbsp rice cereal'); await w(600);
+  await fillMeal('2 tbsp rice cereal'); await w(600);
   await p.getByRole('radio', { name: 'Measured amounts' }).click(); await w(200);
   await p.getByLabel('Prepared', { exact: true }).fill('4'); await p.getByLabel('Eaten', { exact: true }).fill('5'); await w(400);
   check('03b message explains', /more than|cannot be more/i.test(await body()), (await body()).slice(300, 700));
@@ -79,7 +80,7 @@ await step('03b eaten more than prepared is rejected', async () => {
 });
 
 await step('04 calculation is explained', async () => {
-  await fresh(); await p.goto(B + '/log/meal?who=baby'); await w(500); await p.fill('textarea', '2 tbsp rice cereal'); await w(600);
+  await fresh(); await p.goto(B + '/log/meal?who=baby'); await w(500); await fillMeal('2 tbsp rice cereal'); await w(600);
   await p.getByRole('radiogroup', { name: /bowl/i }).getByRole('radio', { name: 'One quarter' }).click(); await w(300);
   await p.getByText('How calculated').click(); await w(300); const t = await body();
   check('04 shows the steps', /3\.75 g/.test(t) && /400 kcal/.test(t) && /25%/.test(t), t.slice(t.indexOf('How calculated'), t.indexOf('How calculated') + 400));
@@ -236,14 +237,14 @@ await step('13b calories per pouch with no weight', async () => {
   check('13b stored per pouch with no weight basis', f && f.noWeightBasis === true && f.perUnit.kcal === 120 && f.perUnit.ml === 128 && f.perUnit.unit === 'pouch' && !f.gramsPer.pouch, JSON.stringify(f));
   check('13b list shows kcal per pouch, not 0 per 100 g', await has('120 kcal / pouch') && !/Veggie beef bolognese pouch 0 kcal/.test(await body()));
   await p.goto(B + '/log/meal?who=baby'); await w(500);
-  await p.fill('textarea', '1 pouch veggie beef bolognese'); await w(700);
+  await fillMeal('1 pouch veggie beef bolognese'); await w(700);
   await p.getByRole('radiogroup', { name: /bowl|eaten/i }).getByRole('radio', { name: 'Half' }).click(); await w(300);
   check('13b half a pouch = 60 kcal', /60 kcal/.test(await p.locator('button.btn-primary').last().innerText()), await p.locator('button.btn-primary').last().innerText());
   await p.getByText('How calculated').click(); await w(200);
   check('13b explained from the label', await has('120 kcal per pouch (from the label)'));
-  await p.fill('textarea', '4 tbsp veggie beef bolognese'); await w(700);
+  await fillMeal('4 tbsp veggie beef bolognese'); await w(700);
   check('13b 4 tbsp is a share of the 128 ml pouch = 28 kcal at half', /28 kcal/.test(await p.locator('button.btn-primary').last().innerText()), await p.locator('button.btn-primary').last().innerText());
-  await p.fill('textarea', '50 g veggie beef bolognese'); await w(700);
+  await fillMeal('50 g veggie beef bolognese'); await w(700);
   check('13b grams are unknown and ask for the pouch weight', await has('Tap to set how much 1 pouch weighs') && (await p.locator('button.btn-primary').last().innerText()) === 'Save with unknown calories', (await body()).slice(200, 600));
 });
 
@@ -353,7 +354,7 @@ await step('13g a formula tin: powder and mixed figures are never swapped', asyn
 await step('01b spoons of formula can be set to mean mixed formula', async () => {
   await fresh(); await p.goto(B + '/log/meal'); await w(700);
   const note = '1 tbsp rice cereal\n4 tbsp formula\n1 tbsp almond butter\n1 tbsp water\n1 tbsp banana puree';
-  await p.fill('textarea', note); await w(800);
+  await fillMeal(note); await w(800);
   check('01b by default the formula line asks, and points to the setting', await p.getByRole('button', { name: 'Prepared (liquid)' }).count() === 1 && await has('you can set that once in Settings'));
   await p.goto(B + '/settings'); await w(700);
   const sw = p.getByRole('switch', { name: 'Spoons of formula are already mixed' });
@@ -363,13 +364,13 @@ await step('01b spoons of formula can be set to mean mixed formula', async () =>
   await p.getByRole('button', { name: /^Save/ }).last().click(); await w(900);
   check('01b saved on the server', (await api('GET', '/settings')).formulaSpoons === 'prepared');
   await p.goto(B + '/log/meal'); await w(700);
-  await p.fill('textarea', note); await w(900);
+  await fillMeal(note); await w(900);
   const t = await body();
   check('01b the line is read as prepared without asking, and tagged', await p.getByRole('button', { name: 'Prepared (liquid)' }).count() === 0 && t.includes('Formula, mixed') && /Prepared/.test(t), t.slice(0, 700));
   check('01b 4 tbsp of mixed formula is about 40 kcal, not powder', /40 kcal/.test(t) && !/3\d\d kcal\n/.test(t.split('Formula, mixed')[1]?.slice(0, 60) ?? ''), t.split('Formula, mixed')[1]?.slice(0, 120));
-  await p.fill('textarea', '1 tbsp formula powder'); await w(800);
+  await fillMeal('1 tbsp formula powder'); await w(800);
   check('01b "formula powder" is still powder', await has('Dry powder') && await has('Formula powder'));
-  await p.fill('textarea', '10 g formula'); await w(800);
+  await fillMeal('10 g formula'); await w(800);
   check('01b grams of formula still ask', await p.getByRole('button', { name: 'Prepared (liquid)' }).count() === 1);
   await api('PUT', '/settings', { formulaSpoons: 'ask' });
 });
@@ -378,7 +379,8 @@ await step('13h a pouch can be logged in tablespoons, and an amount changed from
   await fresh();
   await api('POST', '/foods', { name: 'Baby Gourmet Just Banana', aliases: [], kcalPer100g: 0, gramsPer: {}, allergens: [], perUnit: { unit: 'serving', kcal: 110, ml: 128 }, noWeightBasis: true, label: { kcal: 110, qty: 1, unit: 'serving', ml: 128 } });
   await p.goto(B + '/log/meal'); await w(700);
-  await p.getByRole('button', { name: 'Search and add' }).click(); await w(400);
+  check('13h adding by search is the main action and the list box is tucked away', await p.getByRole('button', { name: 'Add an ingredient', exact: true }).count() === 1 && !(await p.locator('#meal-text').isVisible()) && await p.getByRole('button', { name: 'Paste or type a list' }).getAttribute('aria-expanded') === 'false');
+  await p.getByRole('button', { name: 'Add an ingredient', exact: true }).click(); await w(400);
   await p.getByPlaceholder('Search your foods').last().fill('just banana'); await w(400);
   await p.getByRole('button', { name: /Baby Gourmet Just Banana/ }).click(); await w(400);
   const d = p.getByRole('dialog');
@@ -394,7 +396,17 @@ await step('13h a pouch can be logged in tablespoons, and an amount changed from
   check('13h 2 tbsp of a 128 ml pouch is previewed as 25 kcal', await has('25 kcal for this amount'), (await s.innerText()).slice(0, 300));
   await s.getByRole('button', { name: 'Update', exact: true }).click(); await w(700);
   t = await body();
-  check('13h the line now reads 2 tbsp and is still the same food', (await p.locator('textarea').inputValue()) === '2 tbsp Baby Gourmet Just Banana' && /2 tbsp/.test(t) && /25 kcal/.test(t) && !t.includes('Not in your foods'), await p.locator('textarea').inputValue());
+  check('13h the line now reads 2 tbsp and is still the same food', (await p.locator('#meal-text').inputValue()) === '2 tbsp Baby Gourmet Just Banana' && /2 tbsp/.test(t) && /25 kcal/.test(t) && !t.includes('Not in your foods'), await p.locator('#meal-text').inputValue());
+  await p.getByRole('button', { name: 'Add another ingredient' }).click(); await w(400);
+  await p.getByPlaceholder('Search your foods').last().fill('banana puree'); await w(400);
+  await p.getByRole('dialog').getByRole('button', { name: /Banana puree/ }).first().click(); await w(400);
+  await p.getByRole('dialog').getByRole('button', { name: 'Add to meal' }).click(); await w(700);
+  check('13h a second ingredient joins the bowl', (await p.locator('#meal-text').inputValue()).split('\n').length === 2 && await has('Mixed into one bowl'));
+  await p.getByRole('button', { name: /Baby Gourmet Just Banana/ }).first().click(); await w(500);
+  await p.getByRole('dialog').getByRole('button', { name: 'Remove from this meal' }).click(); await w(600);
+  check('13h an ingredient can be removed from its row', (await p.locator('#meal-text').inputValue()) === '1 tbsp Banana puree' && !(await has('Baby Gourmet Just Banana')), await p.locator('#meal-text').inputValue());
+  await p.getByRole('button', { name: 'Paste or type a list' }).click(); await w(300);
+  check('13h the list box opens with the same ingredients, for pasting', await p.locator('#meal-text').isVisible() && await p.getByRole('button', { name: 'Hide the list box' }).count() === 1);
 });
 
 await step('14 camera unavailable', async () => {
@@ -409,7 +421,7 @@ await step('14 camera unavailable', async () => {
 
 await step('15 mom meal allergen review', async () => {
   await fresh(); await p.goto(B + '/log/meal?who=mom'); await w(500);
-  await p.fill('textarea', '1 cup tofu\n1 tbsp peanut butter'); await w(800);
+  await fillMeal('1 cup tofu\n1 tbsp peanut butter'); await w(800);
   const t = await body();
   check('15 allergens are shown as a guess to review', /guess|review|check/i.test(t) && /Soy/.test(t) && /Peanut/.test(t), t.slice(0, 700));
   check('15 mom meal shows no calorie total', !/Log meal · \d+ kcal/.test(t));
@@ -452,15 +464,15 @@ await step('18 growth lives in Insights', async () => {
 
 await step('22 failed save keeps the form, drafts survive', async () => {
   await fresh(); await p.goto(B + '/log/meal?who=baby'); await w(500);
-  await p.fill('textarea', '2 tbsp rice cereal\n1 tbsp banana puree'); await w(700);
+  await fillMeal('2 tbsp rice cereal\n1 tbsp banana puree'); await w(700);
   await p.reload(); await w(900);
   check('22 unsaved meal is offered back after a reload', /Unsaved meal from/.test(await body()));
   await p.getByRole('button', { name: /Restore|Continue|Resume/ }).click(); await w(500);
-  check('22 draft restored', (await p.locator('textarea').inputValue()).includes('rice cereal'));
+  check('22 draft restored', (await p.locator('#meal-text').inputValue()).includes('rice cereal'));
   check('22 a draft is not an entry', (await dump()).entries.length === 0);
   await api('POST', '/_fail', { count: 1 });
   await p.locator('button.btn-primary').last().click(); await w(900);
-  check('22 failure is shown and the form is intact', await p.getByRole('alert').count() >= 1 && (await p.locator('textarea').inputValue()).includes('rice cereal') && (await dump()).entries.length === 0, (await body()).slice(0, 300));
+  check('22 failure is shown and the form is intact', await p.getByRole('alert').count() >= 1 && (await p.locator('#meal-text').inputValue()).includes('rice cereal') && (await dump()).entries.length === 0, (await body()).slice(0, 300));
   await p.locator('button.btn-primary').last().click(); await w(900);
   check('22 retry saves exactly once', (await dump()).entries.length === 1);
   await p.goto(B + '/log/meal?who=baby'); await w(700);
