@@ -245,7 +245,17 @@ function LabelPhotos({ onResult }: { onResult: (r: BarcodeLookup) => void }) {
     setBusy(true);
     setError(undefined);
     try {
-      const res = await apiClient.post<ApiResponse<BarcodeLookup>>('/foods/label', { images }, { timeout: 170000, signal: ctrl.signal });
+      const post = () => apiClient.post<ApiResponse<BarcodeLookup>>('/foods/label', { images }, { timeout: 170000, signal: ctrl.signal });
+      let res;
+      try {
+        res = await post();
+      } catch (e) {
+        // A proxy in front of the server dropped the request (502/504). Reading a photo saves nothing, so it is safe to send once more.
+        const st = axios.isAxiosError(e) ? e.response?.status : undefined;
+        if (ctrl.signal.aborted || !(st === 502 || st === 504)) throw e;
+        await new Promise((r) => setTimeout(r, 1200));
+        res = await post();
+      }
       onResult(res.data.data);
     } catch (e) {
       if (ctrl.signal.aborted) setError('Stopped. Nothing was read or saved.');

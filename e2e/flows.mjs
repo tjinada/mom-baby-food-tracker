@@ -471,6 +471,24 @@ await step('27 panels stay above the on-screen keyboard', async () => {
   await p.keyboard.press('Escape'); await kb(false);
 });
 
+await step('13i a 502 from a proxy in front of the server', async () => {
+  await fresh(); await api('POST', '/_seed', {}); await p.goto(B + '/foods'); await w(600);
+  await p.getByRole('button', { name: 'Scan a package' }).click(); await w(500);
+  const png = { name: 'label.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') };
+  await api('POST', '/_proxy502', { count: 1 });
+  await p.locator('input[data-label-input=one]').setInputFiles(png); await w(2800);
+  check('13i one dropped request is sent again without bothering the parent', await has('Filled in from your label photos') && !(await has('502')), (await body()).slice(0, 300));
+  await p.keyboard.press('Escape'); await w(300);
+  await p.goto(B + '/foods'); await w(600);
+  await p.getByRole('button', { name: 'Scan a package' }).click(); await w(500);
+  await api('POST', '/_proxy502', { count: 2 });
+  await p.locator('input[data-label-input=one]').setInputFiles(png); await w(2800);
+  const t = await body();
+  check('13i if it drops twice the message is in plain words and the photo is kept', t.includes('The connection to your server dropped before it could answer (502)') && !t.includes('Request failed with status code') && await p.getByRole('button', { name: 'Try the same photo again' }).count() === 1, t.slice(-400));
+  await p.getByRole('button', { name: 'Try the same photo again' }).click(); await w(1500);
+  check('13i trying again then works', await has('Filled in from your label photos'));
+});
+
 await step('14 camera unavailable', async () => {
   await p.goto(B + '/foods'); await w(600); await p.getByRole('button', { name: 'Scan a package' }).click(); await w(500);
   check('14 camera does not start by itself', await p.getByRole('button', { name: 'Scan with the camera' }).count() === 1);

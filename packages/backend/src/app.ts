@@ -73,13 +73,23 @@ const start = async () => {
     await connectDatabase();
     const added = await seedBuiltinFoods();
     if (added) console.log(`🍼 Added ${added} starter foods`);
-    createApp().listen(config.port, () => {
+    const server = createApp().listen(config.port, () => {
       console.log(`🚀 Mom & Baby Food Tracker running on port ${config.port} (${config.nodeEnv})`);
     });
+    // Node closes an idle connection after 5 s by default. A proxy in front (Cloudflare tunnel, nginx) keeps
+    // connections open longer and reuses them, so a request sent just as Node closes one comes back as a 502.
+    // Keeping connections open longer than the proxy does removes that race.
+    server.keepAliveTimeout = 125_000;
+    server.headersTimeout = 130_000;
+    // A label photo read can take over a minute; never cut it off from this side
+    server.requestTimeout = 0;
   } catch (error) {
     console.error('Failed to start server:', error);
     process.exit(1);
   }
 };
+
+// One failed background task must not take the whole server down mid-request (which a proxy reports as 502)
+process.on('unhandledRejection', (reason) => console.error('Unhandled rejection:', reason));
 
 if (!process.env.VITEST) start();

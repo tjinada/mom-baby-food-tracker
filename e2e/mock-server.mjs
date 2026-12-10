@@ -13,6 +13,8 @@ const pristine = JSON.stringify(foods);
 let saved = []; let entries = []; let reactions = []; let growth = [];
 const ok = (res, data, code = 200) => res.status(code).json({ status: 'success', data });
 const bad = (res, message, code = 400) => res.status(code).json({ status: 'error', message });
+let proxy502 = 0; app.post('/api/_proxy502', (q, r) => { proxy502 = q.body.count ?? 1; ok(r, {}); });
+app.use('/api', (q, r, next) => { if (q.method !== 'GET' && proxy502 > 0 && !q.path.startsWith('/_')) { proxy502--; return r.status(502).type('html').send('<html><body>502 Bad Gateway</body></html>'); } next(); });
 app.use('/api', (q, r, next) => { if (q.method !== 'GET' && failNext > 0 && !q.path.startsWith('/_')) { failNext--; return bad(r, 'Test failure: the server could not save this', 500); } delayMs ? setTimeout(next, delayMs) : next(); });
 app.post('/api/_reset', (q, r) => { foods.splice(0, foods.length, ...JSON.parse(pristine)); saved = []; entries = []; reactions = []; growth = []; ok(r, {}); });
 app.post('/api/_fail', (q, r) => { failNext = q.body.count ?? 1; ok(r, {}); });
