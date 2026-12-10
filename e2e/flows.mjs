@@ -489,6 +489,18 @@ await step('13i a 502 from a proxy in front of the server', async () => {
   check('13i trying again then works', await has('Filled in from your label photos'));
 });
 
+await step('14b package screen: by hand, then label photo, then barcode', async () => {
+  await fresh(); await api('POST', '/_seed', {}); await p.goto(B + '/foods'); await w(600);
+  await p.getByRole('button', { name: 'Scan a package' }).click(); await w(500);
+  const d = p.getByRole('dialog');
+  const y = async (loc) => (await loc.boundingBox()).y;
+  const order = [await y(d.getByRole('button', { name: 'Enter it by hand' })), await y(d.getByRole('button', { name: 'Take a photo of the label' })), await y(d.getByRole('button', { name: 'Scan with the camera' })), await y(d.getByRole('button', { name: 'Take a photo of the barcode' })), await y(d.getByLabel('Or type the digits'))];
+  check('14b the three ways are in the order asked for', order.every((v, i) => i === 0 || v > order[i - 1]), order.map(Math.round).join(' < '));
+  check('14b every barcode way is still there', await d.getByRole('button', { name: 'Look up', exact: true }).count() === 1);
+  await d.getByRole('button', { name: 'Enter it by hand' }).click(); await w(500);
+  check('14b by hand opens a blank food form and saves nothing', await p.getByRole('dialog', { name: 'Add a food' }).count() === 1 && await p.getByRole('dialog').locator('input.input').first().inputValue() === '' && (await dump()).foods.every(f => f.name));
+});
+
 await step('14 camera unavailable', async () => {
   await p.goto(B + '/foods'); await w(600); await p.getByRole('button', { name: 'Scan a package' }).click(); await w(500);
   check('14 camera does not start by itself', await p.getByRole('button', { name: 'Scan with the camera' }).count() === 1);

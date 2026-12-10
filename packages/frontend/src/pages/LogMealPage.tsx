@@ -907,7 +907,7 @@ function LineSheet({
   if (!line) return null;
   const ambiguous = formulaIntent(line.foodText, line.unit) === 'ask';
   return (
-    <Sheet open={!!line} onClose={onClose} title={creating ? 'New food' : scanning ? 'Scan the package' : `“${line.raw}”`}>
+    <Sheet open={!!line} onClose={onClose} title={creating ? 'New food' : scanning ? 'Add from a package' : `“${line.raw}”`}>
       {creating ? (
         <FoodForm key={creating.barcode ?? 'blank'} initial={creating} onCancel={() => setCreating(false)} onSaved={(f) => onPin(line, f, false)} />
       ) : scanning ? (
@@ -921,6 +921,10 @@ function LineSheet({
             onNotFound={(code) => {
               setScanning(false);
               setCreating({ ...blankInitial(), barcode: code });
+            }}
+            onManual={() => {
+              setScanning(false);
+              setCreating(blankInitial() ?? {});
             }}
           />
           <button type="button" className="btn-secondary" onClick={() => setScanning(false)}>

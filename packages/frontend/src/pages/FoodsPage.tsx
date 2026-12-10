@@ -246,8 +246,8 @@ export function FoodsPage() {
         )}
       </Sheet>
 
-      <Sheet open={scanOpen} onClose={() => setScanOpen(false)} title="Scan a package" subtitle="Looking a product up does not add it">
-        {scanOpen && <BarcodeScanner onResult={onScanned} onNotFound={(code) => { setScanOpen(false); openNew({ barcode: code }); }} />}
+      <Sheet open={scanOpen} onClose={() => setScanOpen(false)} title="Add from a package" subtitle="Nothing is added until you save it">
+        {scanOpen && <BarcodeScanner onResult={onScanned} onNotFound={(code) => { setScanOpen(false); openNew({ barcode: code }); }} onManual={() => { setScanOpen(false); openNew(term ? { name: q.trim() } : undefined); }} />}
       </Sheet>
 
       <UsdaSheet
