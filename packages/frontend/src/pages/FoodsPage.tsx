@@ -518,7 +518,7 @@ function SavedMeals() {
                   <button type="button" className="btn-primary h-11 flex-1" onClick={() => navigate(`/log/meal?who=${m.who}&saved=${m._id}${dateQuery('&', date)}`)}>
                     Use this meal
                   </button>
-                  <button type="button" className="icon-btn" aria-label={`Edit ${m.name}`} onClick={() => setEdit(m)}><Pencil className="h-[18px] w-[18px]" /></button>
+                  <button type="button" className="icon-btn" aria-label={`Edit ${m.name}`} onClick={() => navigate(`/log/meal?recipe=${m._id}`)}><Pencil className="h-[18px] w-[18px]" /></button>
                   <button type="button" className="icon-btn" aria-label={`Duplicate ${m.name}`} onClick={() => duplicate(m)}><Copy className="h-[18px] w-[18px]" /></button>
                   <button type="button" className="icon-btn hover:bg-red-50 hover:text-red-700" aria-label={`Delete ${m.name}`} onClick={() => remove(m)}><Trash2 className="h-[18px] w-[18px]" /></button>
                 </div>

@@ -87,6 +87,11 @@ export function LogMealPage() {
   const [params] = useSearchParams();
   const editId = params.get('id') ?? undefined;
   const savedId = params.get('saved') ?? undefined;
+  // A saved meal opened to change its recipe: same rows and amount editor, nothing is logged
+  const recipeId = params.get('recipe') ?? undefined;
+  const [recipeName, setRecipeName] = useState('');
+  const [recipeBusy, setRecipeBusy] = useState(false);
+  const [dropYield, setDropYield] = useState(false);
   const navigate = useNavigate();
   const qc = useQueryClient();
 
@@ -149,7 +154,7 @@ export function LogMealPage() {
 
   // Offer back a meal that was typed but never saved (not when editing or opening a saved meal)
   useEffect(() => {
-    if (editId || savedId) return;
+    if (editId || savedId || recipeId) return;
     const d = loadDraft<MealDraft>(draftKey(who));
     setPendingDraft(d?.data.text?.trim() ? d : undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -188,11 +193,20 @@ export function LogMealPage() {
 
   // Open a saved meal as a new draft. Nothing is logged until Log is pressed.
   useEffect(() => {
-    if (!savedId || editId) return;
-    const m = saved.find((s) => s._id === savedId);
-    if (m && usedSavedId !== m._id) loadSaved(m._id);
+    const id = recipeId ?? savedId;
+    if (!id || editId) return;
+    const m = saved.find((s) => s._id === id);
+    if (m && usedSavedId !== m._id) {
+      loadSaved(m._id);
+      if (recipeId) {
+        setRecipeName(m.name);
+        setBowlMode('fraction');
+        setFraction(1);
+        dirty.current = false;
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [savedId, saved]);
+  }, [savedId, recipeId, saved]);
 
   const loadSaved = (id: string) => {
     const m = saved.find((s) => s._id === id);
@@ -326,7 +340,7 @@ export function LogMealPage() {
 
   // Keep the draft on the phone while typing
   useEffect(() => {
-    if (editId || !dirty.current) return;
+    if (editId || recipeId || !dirty.current) return;
     if (!text.trim()) return clearDraft(draftKey(who));
     saveDraft<MealDraft>(draftKey(who), { who, text, pins, manual, separate, bowlMode, fraction, customPct, prepQty, eatenQty, amountUnit, notes, overrides, clientId, time });
   }, [editId, who, text, pins, manual, separate, bowlMode, fraction, customPct, prepQty, eatenQty, amountUnit, notes, overrides, clientId, time]);
@@ -369,6 +383,29 @@ export function LogMealPage() {
     } catch (e) {
       // The form stays exactly as typed, and the same save can be sent again without being stored twice
       setError(`${getErrorMessage(e)} Nothing was lost: check and try again.`);
+    }
+  };
+
+  const recipeYield = recipeId ? saved.find((x) => x._id === recipeId)?.yield : undefined;
+  const saveRecipe = async () => {
+    const m = saved.find((x) => x._id === recipeId);
+    if (!m || recipeBusy) return;
+    setError(undefined);
+    if (!recipeName.trim()) return setError('Give the meal a name.');
+    if (!lines.length) return setError('Add at least one ingredient.');
+    setRecipeBusy(true);
+    try {
+      const usedPins = Object.fromEntries(lines.filter((l) => pins[l.raw]).map((l) => [l.raw, pins[l.raw]]));
+      // A batch size typed for the old ingredients would be wrong for the new ones, so the total goes back to the ingredients added up
+      const nextText = lines.map((l) => l.raw).join('\n');
+      await apiClient.put(`/meals/saved/${m._id}`, { name: recipeName.trim(), who: m.who, text: nextText, pins: usedPins, ...(m.yield && (dropYield || nextText !== m.text.trim()) ? { yield: null } : {}) });
+      await qc.invalidateQueries({ queryKey: keys.saved });
+      toast(`Saved “${recipeName.trim()}”`);
+      navigate('/foods?tab=meals');
+    } catch (e) {
+      setError(`${getErrorMessage(e)} Nothing was lost: check and try again.`);
+    } finally {
+      setRecipeBusy(false);
     }
   };
 
@@ -489,7 +526,7 @@ export function LogMealPage() {
 
   return (
     <div className="flex min-h-[calc(100dvh-5rem)] flex-col gap-4">
-      <PageHeader title={editId ? 'Edit meal' : isBaby ? 'Mixed bowl' : "Log mom's meal"} subtitle={dateNote} back />
+      <PageHeader title={recipeId ? 'Edit saved meal' : editId ? 'Edit meal' : isBaby ? 'Mixed bowl' : "Log mom's meal"} subtitle={dateNote} back />
 
       {pendingDraft && !dirty.current && (
         <div role="status" className="card flex flex-col gap-2 p-3">
@@ -508,7 +545,16 @@ export function LogMealPage() {
         </div>
       )}
 
-      {!editId && (
+      {recipeId && (
+        <>
+          <p className="hint -mt-2">This changes the recipe for next time. Nothing is logged, and meals already logged stay as they are.</p>
+          <Field label="Name">
+            <input className="input" value={recipeName} maxLength={80} onChange={(e) => { touch(); setRecipeName(e.target.value); }} />
+          </Field>
+        </>
+      )}
+
+      {!editId && !recipeId && (
         <Segmented
           label="Who ate"
           options={[
@@ -520,7 +566,7 @@ export function LogMealPage() {
         />
       )}
 
-      {savedForWho.length > 0 && !editId && (
+      {savedForWho.length > 0 && !editId && !recipeId && (
         <div className="flex flex-col gap-1.5">
           <span className="eyebrow">Saved meals</span>
           <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1">
@@ -619,7 +665,18 @@ export function LogMealPage() {
             </div>
           ) : null}
 
-          {bowlLines.length > 0 && (
+          {recipeId && recipeYield && !dropYield && (
+            <div className="flex flex-col gap-1">
+              <p className="text-sm text-slate-700">This meal has a fixed batch size of {num(recipeYield.qty, 2)} {unitLabel(recipeYield.unit)}. It is removed if you change the ingredients, so the total follows them.</p>
+              <button type="button" className="btn-ghost min-h-[44px] self-start text-sm" onClick={() => { touch(); setDropYield(true); }}>
+                Remove the batch size
+              </button>
+            </div>
+          )}
+          {recipeId && (
+            <p className="num text-sm text-slate-700">Whole recipe: {kcal(bowlWhole)} kcal{lines.some((l) => l.finalKcal === undefined) ? ' known' : ''}</p>
+          )}
+          {!recipeId && bowlLines.length > 0 && (
             <section className="card flex flex-col gap-3 p-4" aria-label="How much was eaten">
               <div className="flex items-baseline justify-between gap-2">
                 <h2 className="section-title">How much did {sepLines.length ? 'he eat from the bowl' : 'baby eat'}?</h2>
@@ -699,7 +756,7 @@ export function LogMealPage() {
             </section>
           )}
 
-          {sepLines.map((l, i) => (
+          {!recipeId && sepLines.map((l, i) => (
             <section key={l.raw} className="card flex flex-col gap-3 p-4" aria-label={`Separate feed: ${l.food?.name ?? l.foodText}`}>
               <div className="flex items-baseline justify-between gap-2">
                 <h2 className="section-title">Separate feed · {l.food?.name ?? l.foodText}</h2>
@@ -711,7 +768,7 @@ export function LogMealPage() {
             </section>
           ))}
 
-          <section className="card p-4" aria-live="polite">
+          <section className={cn('card p-4', recipeId && 'hidden')} aria-live="polite">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="eyebrow">{unknown ? 'Known calories eaten' : entry.kcalEstimated ? 'Estimated calories eaten' : 'Calories eaten'}</p>
@@ -761,7 +818,7 @@ export function LogMealPage() {
         </div>
       )}
 
-      <div className="flex flex-col gap-4">
+      <div className={cn('flex flex-col gap-4', recipeId && 'hidden')}>
         <Field label="Time">
           <input type="datetime-local" className="input" value={time} onChange={(e) => { touch(); setTime(e.target.value); }} />
         </Field>
@@ -776,7 +833,7 @@ export function LogMealPage() {
         </p>
       )}
 
-      {lines.length > 0 && (
+      {lines.length > 0 && !recipeId && (
         <button type="button" className="btn-ghost self-start" disabled={saveMeal.isPending} onClick={saveAsMeal}>
           <Bookmark className="h-4 w-4" aria-hidden /> {saveMeal.isSuccess ? 'Saved. Save again as another meal' : 'Save as a reusable meal'}
         </button>
@@ -788,13 +845,15 @@ export function LogMealPage() {
         <button
           type="button"
           className="btn-primary flex-1"
-          disabled={!lines.length || save.isPending}
-          aria-busy={save.isPending}
-          onClick={() => submit(unknown > 0)}
+          disabled={!lines.length || save.isPending || recipeBusy}
+          aria-busy={save.isPending || recipeBusy}
+          onClick={() => (recipeId ? saveRecipe() : submit(unknown > 0))}
         >
-          {save.isPending
+          {save.isPending || recipeBusy
             ? 'Saving…'
-            : editId
+            : recipeId
+              ? 'Save changes'
+              : editId
               ? unknown ? 'Save with unknown calories' : 'Save changes'
               : !isBaby
                 ? 'Log meal'

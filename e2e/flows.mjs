@@ -194,9 +194,19 @@ await step('10+11 saved meal with batch amount', async () => {
   await p.goto(B + '/foods?tab=meals'); await w(600);
   await p.getByRole('button', { name: 'Duplicate Morning cereal bowl' }).click(); await w(600);
   check('10 duplicate makes a copy', (await dump()).saved.length === 2 && await has('Morning cereal bowl (copy)'));
-  await p.getByRole('button', { name: 'Edit Morning cereal bowl (copy)' }).click(); await w(400);
-  await p.getByLabel('Batch amount').fill(''); await p.getByRole('button', { name: 'Save changes' }).click(); await w(600);
+  await p.getByRole('button', { name: 'Edit Morning cereal bowl (copy)' }).click(); await w(900);
+  check('10 a saved meal opens in the ingredient editor, not a text form', await has('Edit saved meal') && await has('Nothing is logged') && await p.locator('#meal-rows > *').count() >= 2 && !(await p.locator('#meal-text').isVisible()) && !(await has('How much did baby eat?')) && await p.getByLabel('Time').count() === 0 || !(await p.getByLabel('Time').isVisible()));
+  await p.getByRole('button', { name: 'Remove the batch size' }).click(); await p.getByRole('button', { name: 'Save changes' }).click(); await w(800);
   check('10 edit can clear the batch amount', (await dump()).saved.find(s => /copy/.test(s.name)).yield === undefined);
+  check('10 saving goes back to the saved meals and logs nothing', /tab=meals/.test(p.url()) && (await dump()).entries.length === 1, p.url());
+  await p.getByRole('button', { name: 'Edit Morning cereal bowl', exact: true }).click(); await w(900);
+  const before = (await dump()).saved.find(s => s.name === 'Morning cereal bowl');
+  await p.locator('#meal-rows button').first().click(); await w(500);
+  const sh = p.locator('[data-sheet-panel]');
+  await sh.getByLabel('Amount', { exact: true }).fill('7'); await sh.getByRole('button', { name: 'Update', exact: true }).click(); await w(600);
+  await p.getByLabel('Name', { exact: true }).fill('Morning bowl, bigger'); await p.getByRole('button', { name: 'Save changes' }).click(); await w(800);
+  const after = (await dump()).saved.find(s => s._id === before._id);
+  check('10 an ingredient amount is changed by tapping its row', after.name === 'Morning bowl, bigger' && /^7 /.test(after.text) && after.text.split('\n').length === before.text.split('\n').length && after.yield === undefined, JSON.stringify(after));
 });
 
 await step('12+13 food lookup and creation', async () => {
