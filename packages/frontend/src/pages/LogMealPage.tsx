@@ -395,6 +395,31 @@ export function LogMealPage() {
     setLineSheet({ ...line, foodText: prepState === 'powder' ? 'formula powder' : 'prepared formula' });
   };
 
+  /** Rewrite one line's amount and unit in the text, keeping its food, its bowl/separate choice and its allergen review. */
+  const changeAmount = (line: LineView, qty: number, unit: Unit) => {
+    const next = `${num(qty, 2)} ${unit} ${line.foodText}`;
+    setLineSheet(undefined);
+    if (next === line.raw) return;
+    touch();
+    setText((t) => {
+      const rows = t.split('\n');
+      const at = rows.findIndex((r) => r.trim() === line.raw.trim());
+      if (at < 0) return t;
+      rows[at] = next;
+      return rows.join('\n');
+    });
+    const move = <T,>(m: Record<string, T>): Record<string, T> => {
+      if (!(line.raw in m)) return m;
+      const { [line.raw]: v, ...rest } = m;
+      return { ...rest, [next]: v };
+    };
+    setPins((m) => (line.food ? { ...move(m), [next]: m[line.raw] ?? line.food._id } : move(m)));
+    setSeparate(move);
+    setOverrides(move);
+    // Calories typed by hand were for the old amount
+    setManual(({ [line.raw]: _, ...rest }) => rest);
+  };
+
   const addLine = (lineText: string, foodId?: string) => {
     touch();
     setText((t) => (t.trim() ? `${t.replace(/\s+$/, '')}\n${lineText}` : lineText));
@@ -706,6 +731,7 @@ export function LogMealPage() {
         onSeparate={(l, on) => { touch(); setSeparate(({ [l.raw]: _, ...rest }) => (on ? { ...rest, [l.raw]: 1 } : rest)); }}
         onClose={() => setLineSheet(undefined)}
         onPin={pinFood}
+        onAmount={changeAmount}
         onManual={(l, k) => {
           touch();
           setManual((m) => ({ ...m, [l.raw]: k }));
@@ -751,7 +777,7 @@ function BabyRow({ l, hasBowl, onOpen, onPrep }: { l: LineView; hasBowl: boolean
         </span>
         <span className="num block text-[13px] text-slate-600">
           {qtyText(l.qty, l.unit)}
-          {l.unitAssumed && l.unit === 'serving' ? ' serving' : ''}
+          {l.unit === 'serving' ? (l.qty === 1 ? ' serving' : ' servings') : ''}
           {l.manualKcal !== undefined ? ' · calories typed by hand' : l.food?.estimated ? ' · typical value' : ''}
         </span>
         {status && (
@@ -776,6 +802,7 @@ function LineSheet({
   onSeparate,
   onClose,
   onPin,
+  onAmount,
   onManual,
 }: {
   line?: LineView;
@@ -785,6 +812,7 @@ function LineSheet({
   onSeparate: (l: LineView, on: boolean) => void;
   onClose: () => void;
   onPin: (l: LineView, f: Food, remember: boolean) => void;
+  onAmount: (l: LineView, qty: number, unit: Unit) => void;
   onManual: (l: LineView, kcal: number) => void;
 }) {
   const [q, setQ] = useState('');
@@ -839,6 +867,7 @@ function LineSheet({
         </div>
       ) : (
         <div className="flex flex-col gap-4">
+          {line.food && <AmountEditor key={line.raw} line={line} onSave={(q, u) => onAmount(line, q, u)} />}
           {line.food && line.problem === 'unit_unknown' && <UnitWeight food={line.food} unit={weightPromptUnit(line.food, line.unit)} onSaved={onClose} />}
           {canSeparate && (
             <div className="flex flex-col gap-1.5">
@@ -1002,7 +1031,8 @@ function AddIngredientSheet({ open, foods, onClose, onAdd }: { open: boolean; fo
     setFood(f);
     const liquid = foodCategory(f) !== 'solid' && foodPrep(f) !== 'powder';
     const us = (['tbsp', 'tsp', 'g', 'ml', 'oz', 'cup', ...COUNT_UNITS] as Unit[]).filter((u) => kcalFor(f, 1, u).kcal !== undefined);
-    setUnit(f.noWeightBasis && f.perUnit ? f.perUnit.unit : liquid && us.includes('ml') ? 'ml' : us.includes('tbsp') ? 'tbsp' : (us[0] ?? 'g'));
+    // Spoons first: this is how most baby food is measured. A food with no spoon conversion falls back to its label's own unit.
+    setUnit(liquid && us.includes('ml') ? 'ml' : us.includes('tbsp') ? 'tbsp' : f.noWeightBasis && f.perUnit ? f.perUnit.unit : (us[0] ?? 'g'));
     setQty(liquid ? '30' : '1');
   };
   const cals = food && amount !== undefined ? kcalFor(food, amount, unit) : undefined;
@@ -1055,6 +1085,47 @@ function AddIngredientSheet({ open, foods, onClose, onAdd }: { open: boolean; fo
         </div>
       )}
     </Sheet>
+  );
+}
+
+/** Units a food's calories can be worked out for, spoons first. */
+const usableUnits = (food: Parameters<typeof kcalFor>[0]): Unit[] =>
+  (['tbsp', 'tsp', 'g', 'ml', 'oz', 'cup', ...COUNT_UNITS] as Unit[]).filter((u) => kcalFor(food, 1, u).kcal !== undefined);
+
+/** Change how much of one ingredient went in, in any unit the food's calories are known for. */
+function AmountEditor({ line, onSave }: { line: LineView; onSave: (qty: number, unit: Unit) => void }) {
+  const food = line.food!;
+  const units = useMemo(() => {
+    const us = usableUnits(food);
+    return us.includes(line.unit) ? us : [line.unit, ...us];
+  }, [food, line.unit]);
+  const [qty, setQty] = useState(String(Math.round(line.qty * 100) / 100));
+  const [unit, setUnit] = useState<Unit>(line.unit);
+  const amount = parseAmount(qty);
+  const cals = amount !== undefined && amount > 0 ? kcalFor(food, amount, unit).kcal : undefined;
+  const changed = amount !== undefined && (amount !== line.qty || unit !== line.unit);
+  return (
+    <div className="flex flex-col gap-2 rounded-2xl bg-elevated/60 p-3 ring-1 ring-slate-200">
+      <span className="label">How much went in?</span>
+      <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
+        <Field label="Amount">
+          <input className="input num" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} />
+        </Field>
+        <Field label="Unit">
+          <select className="input px-2" value={unit} onChange={(e) => setUnit(e.target.value as Unit)}>
+            {units.map((u) => (
+              <option key={u} value={u}>{unitLabel(u)}</option>
+            ))}
+          </select>
+        </Field>
+        <button type="button" className="btn-primary" disabled={!changed || !(amount! > 0)} onClick={() => onSave(amount!, unit)}>
+          Update
+        </button>
+      </div>
+      <p className="num text-[13px] text-slate-700" aria-live="polite">
+        {!(amount !== undefined && amount > 0) ? 'Enter an amount above 0.' : cals !== undefined ? `${kcal(cals)} kcal for this amount` : `Calories for 1 ${unitLabel(unit)} of this food are not known yet.`}
+      </p>
+    </div>
   );
 }
 

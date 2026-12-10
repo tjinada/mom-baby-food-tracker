@@ -374,6 +374,29 @@ await step('01b spoons of formula can be set to mean mixed formula', async () =>
   await api('PUT', '/settings', { formulaSpoons: 'ask' });
 });
 
+await step('13h a pouch can be logged in tablespoons, and an amount changed from its row', async () => {
+  await fresh();
+  await api('POST', '/foods', { name: 'Baby Gourmet Just Banana', aliases: [], kcalPer100g: 0, gramsPer: {}, allergens: [], perUnit: { unit: 'serving', kcal: 110, ml: 128 }, noWeightBasis: true, label: { kcal: 110, qty: 1, unit: 'serving', ml: 128 } });
+  await p.goto(B + '/log/meal'); await w(700);
+  await p.getByRole('button', { name: 'Search and add' }).click(); await w(400);
+  await p.getByPlaceholder('Search your foods').last().fill('just banana'); await w(400);
+  await p.getByRole('button', { name: /Baby Gourmet Just Banana/ }).click(); await w(400);
+  const d = p.getByRole('dialog');
+  check('13h spoons are offered first for a pouch with a volume', await d.getByLabel('Unit').inputValue() === 'tbsp', await d.getByLabel('Unit').inputValue());
+  await d.getByLabel('Unit').selectOption('serving'); await w(200);
+  await d.getByRole('button', { name: 'Add to meal' }).click(); await w(700);
+  let t = await body();
+  check('13h a whole serving is 110 kcal and the row names its unit', /110 kcal/.test(t) && /1 serving/.test(t.split('Baby Gourmet Just Banana').pop().slice(0, 40)), t.split('Baby Gourmet Just Banana').pop().slice(0, 60));
+  await p.getByRole('button', { name: /Baby Gourmet Just Banana/ }).first().click(); await w(500);
+  const s = p.getByRole('dialog');
+  check('13h the row opens with its amount', await s.getByLabel('Amount', { exact: true }).inputValue() === '1' && await s.getByLabel('Unit').inputValue() === 'serving');
+  await s.getByLabel('Amount', { exact: true }).fill('2'); await s.getByLabel('Unit').selectOption('tbsp'); await w(300);
+  check('13h 2 tbsp of a 128 ml pouch is previewed as 25 kcal', await has('25 kcal for this amount'), (await s.innerText()).slice(0, 300));
+  await s.getByRole('button', { name: 'Update', exact: true }).click(); await w(700);
+  t = await body();
+  check('13h the line now reads 2 tbsp and is still the same food', (await p.locator('textarea').inputValue()) === '2 tbsp Baby Gourmet Just Banana' && /2 tbsp/.test(t) && /25 kcal/.test(t) && !t.includes('Not in your foods'), await p.locator('textarea').inputValue());
+});
+
 await step('14 camera unavailable', async () => {
   await p.goto(B + '/foods'); await w(600); await p.getByRole('button', { name: 'Scan a package' }).click(); await w(500);
   check('14 camera does not start by itself', await p.getByRole('button', { name: 'Scan with the camera' }).count() === 1);
