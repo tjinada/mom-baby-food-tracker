@@ -676,7 +676,7 @@ export function LogMealPage() {
               )}
               {bowlMode === 'amount' && !showTotal && (
                 <button type="button" className="btn-ghost min-h-[44px] self-start text-sm" onClick={() => setTotalOpen(true)}>
-                  The mix came out a different size
+                  Change the total ({num(autoPrep ?? 0, 2)} {unitLabel(amountUnit)})
                 </button>
               )}
               {bowlMode === 'amount' && autoPrep !== undefined && showTotal && (!prepTouched || prep !== autoPrep) && (

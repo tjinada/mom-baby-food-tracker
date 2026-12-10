@@ -71,7 +71,7 @@ await step('03b eaten more than prepared is rejected', async () => {
   await fresh(); await p.goto(B + '/log/meal?who=baby'); await w(500);
   await fillMeal('2 tbsp rice cereal'); await w(600);
   await p.getByRole('radio', { name: 'Spoons' }).click(); await w(200);
-  if (await p.getByRole('button', { name: 'The mix came out a different size' }).count()) { await p.getByRole('button', { name: 'The mix came out a different size' }).click(); await w(200); }
+  if (await p.getByRole('button', { name: /^Change the total/ }).count()) { await p.getByRole('button', { name: /^Change the total/ }).click(); await w(200); }
   await p.getByLabel('Total you mixed', { exact: true }).fill('4'); await p.getByLabel('Baby ate', { exact: true }).fill('5'); await w(400);
   check('03b message explains', /more than|cannot be more/i.test(await body()), (await body()).slice(300, 700));
   await p.locator('button.btn-primary').last().click(); await w(500);
@@ -425,7 +425,7 @@ await step('25 mixed bowl: ingredients, then how much baby ate', async () => {
   const whole = Number(/Whole bowl: (\d+) kcal/.exec(await body())?.[1]);
   const btn = await p.locator('button.btn-primary').last().innerText();
   check('25 4 of 8 tbsp is half the bowl', await has('4 of 8 tbsp eaten · 50% of everything mixed') && Math.abs(Number(/(\d+) kcal/.exec(btn)?.[1]) - whole / 2) <= 1, btn + ' / whole ' + whole);
-  if (await p.getByRole('button', { name: 'The mix came out a different size' }).count()) { await p.getByRole('button', { name: 'The mix came out a different size' }).click(); await w(200); }
+  if (await p.getByRole('button', { name: /^Change the total/ }).count()) { await p.getByRole('button', { name: /^Change the total/ }).click(); await w(200); }
   await p.getByLabel('Total you mixed', { exact: true }).fill('10'); await w(400);
   check('25 a different finished bowl size can be typed, and put back', await has('40% of everything mixed') && await p.getByRole('button', { name: 'Use 8 tbsp from the ingredients' }).count() === 1);
   await p.getByLabel('Total you mixed', { exact: true }).fill('4'); await w(400);
