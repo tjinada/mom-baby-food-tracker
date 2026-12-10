@@ -44,6 +44,24 @@ export interface RangeData {
   from: string;
   to: string;
   days: RangeDay[];
+  /** The local date the server took as today, from the device's offset. */
+  today?: string;
+  allTime?: boolean;
+  truncated?: boolean;
+}
+/** A period chosen in Insights. `days` and `all` end today; custom dates are both inclusive. */
+export type RangeChoice = { kind: 'days'; days: number } | { kind: 'all' } | { kind: 'custom'; start: string; end: string };
+/** Per-day totals for a chosen period, always through today so the current day stays available. `extraDay` asks for one more day at the start. */
+export function useRangeChoice(choice: RangeChoice, extraDay = false) {
+  const params: Record<string, unknown> =
+    choice.kind === 'all' ? { all: 1 } : choice.kind === 'custom' ? { start: choice.start, end: choice.end } : { days: choice.days + (extraDay ? 1 : 0) };
+  return useQuery({
+    queryKey: [...keys.days, 'choice', params],
+    queryFn: () => apiGet<RangeData>('/summary/range', { ...params, tzOffset: new Date().getTimezoneOffset() }),
+    staleTime: 30_000,
+    // Keep showing the previous period while the next one loads, so a slow or failed request does not blank the page
+    placeholderData: (prev) => prev,
+  });
 }
 /** Per-day totals for the `days` local days ending on `end` (YYYY-MM-DD, default today). */
 export function useRange(days: number, end?: string) {

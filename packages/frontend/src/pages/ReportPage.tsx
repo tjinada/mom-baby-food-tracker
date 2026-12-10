@@ -151,7 +151,7 @@ export function ReportPage() {
                   <>
                     <Facts
                       rows={[
-                        ['Days with logs', `${stats.loggedDays} of ${stats.days} (${stats.completeDays} complete, ${stats.partialDays} incomplete, ${stats.missingDays} with nothing logged)`],
+                        ['Days with logs', `${stats.loggedDays} of ${stats.days} (${stats.completeDays} with known calories for all logged items, ${stats.partialDays} with a known subtotal, ${stats.missingDays} with nothing logged)`],
                         ['Average logged intake', `${kcal(stats.avgKcal)} kcal per logged day`],
                         ['From breast milk (expressed)', share(stats.by.breast_milk, stats.totalKcal)],
                         ['From formula', share(stats.by.formula, stats.totalKcal)],

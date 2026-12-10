@@ -28,7 +28,7 @@ export async function seed({ today = true } = {}) {
   // an unknown-calorie item three days ago, saved knowingly
   await api('POST', '/entries', { who: 'baby', kind: 'meal', time: at(3, 13), label: 'Lunch out', items: [{ foodName: 'Vegetable soup', qty: 4, unit: 'tbsp', raw: '4 tbsp vegetable soup', group: 0 }], groups: [{ kind: 'bowl', fraction: 0.5 }], acknowledgeUnknown: true });
   await api('POST', '/entries', { who: 'baby', kind: 'nursing', time: at(first, 21), items: [], nursing: { side: 'left', minutes: 12 } });
-  await api('POST', '/reactions', { time: at(first + 1, 15, 30), types: ['hives', 'fussiness'], severity: 2, notes: 'Small patches on the tummy, gone by bedtime.' });
+  await api('POST', '/reactions', { time: at(first + 1, 15, 30), types: ['hives', 'fussy'], severity: 2, notes: 'Small patches on the tummy, gone by bedtime.' });
   await api('POST', '/reactions', { time: at(5, 10), types: ['vomiting'], severity: 3 });
   for (const [d, kg, cm] of [[34, 6.52, 66], [20, 6.71, undefined], [6, 6.9, 67.5]]) await api('POST', '/growth', { date: day(d), weightKg: kg, ...(cm ? { lengthCm: cm } : {}) });
   await api('POST', '/meals/saved', { name: 'Morning cereal bowl', who: 'baby', text: '2 tbsp rice cereal\n3.5 tbsp prepared formula\n0.5 tbsp almond butter\n1 tbsp banana puree', yield: { qty: 6, unit: 'tbsp' } });

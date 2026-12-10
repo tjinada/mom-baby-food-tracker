@@ -1,5 +1,5 @@
 import { chromium } from 'playwright';
-import { B, seed, api, day } from './seed.mjs';
+import { B, seed, api, day, at } from './seed.mjs';
 let pass = 0; const fails = [];
 const check = (name, ok, extra = '') => { ok ? pass++ : fails.push(name + ' ' + extra); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' :: ' + String(extra).slice(0, 300))); };
 const b = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
@@ -638,36 +638,192 @@ await step('15 mom meal allergen review', async () => {
   check('15 saved with allergens and a reviewed flag per item', e?.who === 'mom' && e.allergens.includes('soy') && e.allergens.includes('peanut') && e.items.every(i => 'allergensReviewed' in i || 'allergensInferred' in i), JSON.stringify(e?.items?.map(i => ({ a: i.allergens, r: i.allergensReviewed, inf: i.allergensInferred }))));
 });
 
-await step('17+19 insights', async () => {
-  await seed(); await p.goto(B + '/insights'); await w(1000); let t = await body();
-  check('17 average names its denominator', /Mean of the 6 days with logs, out of 7/.test(t), t.slice(0, 500));
-  check('17 missing day is left out, not zero', /1 day has no logs and is left out, not counted as zero/.test(t));
-  check('19 chart has a text alternative', await p.locator('svg[role=img][aria-label]').count() >= 1);
-  await p.getByText('Show the numbers as a table').click(); await w(300); t = await body();
-  check('19 table shows the gap as "Nothing logged"', /Nothing logged/.test(t) && await p.locator('table').count() === 1);
-  await p.getByRole('radio', { name: '30 days' }).click(); await w(900);
-  check('19 30-day range loads', /out of 30/.test(await body()));
-  await p.getByRole('radio', { name: 'Reactions' }).click(); await w(900); t = await body();
-  check('19 reaction history lists both reactions', /2 of 2 reactions/.test(t) && /Vomiting/.test(t) && /Hives/.test(t), t.slice(0, 500));
-  await p.getByLabel('Symptom').selectOption('vomiting'); await w(300);
-  check('19 symptom filter works', /1 of 2 reactions/.test(await body()));
-  await p.getByRole('button', { name: 'Foods logged before' }).first().click(); await w(900);
-  check('19 exposure history opens from a reaction', /does not establish a cause/i.test(await body()));
+const sd = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const rangeDays = async (q) => (await api('GET', '/summary/range?tzOffset=' + new Date().getTimezoneOffset() + '&' + q)).days;
+const txt = async (sel) => (await p.locator(sel).first().innerText()).replace(/\s+/g, ' ');
+const region = (name) => p.getByRole('region', { name });
+const resetInsights = () => p.evaluate(() => { localStorage.removeItem('mbft.insights.range'); localStorage.removeItem('mbft.insights.includeToday'); });
+
+await step('17+19 insights nutrition', async () => {
+  await seed(); await p.goto(B + '/insights'); await resetInsights(); await p.reload(); await w(1100);
+  check('19 the three sections are real tabs', await p.getByRole('tab').count() === 3 && await p.getByRole('tab', { name: 'Nutrition' }).getAttribute('aria-selected') === 'true' && await p.getByRole('tabpanel').count() === 1);
+  check('19 the visit summary is one labelled control in the header', await p.getByRole('link', { name: 'Visit summary: preview and export' }).count() === 1 && !(await has('Explore and share')));
+  const d8 = await rangeDays('days=8'); const hist = d8.slice(0, 7); const logged = hist.filter(d => d.status !== 'none');
+  const avg = logged.reduce((a, d) => a + d.kcal, 0) / logged.length;
+  check('17 today is left out by default, and the exact dates are shown', await txt('[data-scope-dates]') === `${sd(day(7))} to ${sd(day(1))}` && !(await p.getByRole('switch', { name: /Include today/ }).isChecked()), await txt('[data-scope-dates]'));
+  check('17 coverage counts logged days out of calendar days', await txt('[data-scope-coverage]') === '6 of 7 days logged', await txt('[data-scope-coverage]'));
+  let t = await body();
+  check('17 the average is known kcal over logged days only', t.includes(`Avg. logged intake ${Math.round(avg)} kcal per logged day (6)`), `${Math.round(avg)} / ` + t.slice(0, 400));
+  await p.getByRole('button', { name: 'How the average logged intake is worked out' }).click(); await w(200); t = await body();
+  check('17 the denominator is spelled out on request', /divided by the 6 days with logs, out of 7 calendar days/.test(t) && /1 day without logs is a gap, not counted as zero/.test(t) && /Today is left out/.test(t), t.slice(300, 900));
+  check('17 a known subtotal is not called complete', /known subtotal/.test(t) && !/\bcomplete\b/i.test(t));
+  await p.keyboard.press('Escape'); await w(150);
+  check('19 the explanation closes with Escape', await p.getByRole('note').count() === 0);
+  check('19 charts have text alternatives', await p.locator('svg[role=img][aria-label]').count() >= 2);
+  const detail = () => txt('[data-day-detail]');
+  const first = await detail();
+  check('19 the last logged day is selected with its three sources and status', first.includes(sd(day(1))) && /Milk \d+ · Solids \d+ · Formula \d+/.test(first) && /Calories known for all logged items|Known subtotal/.test(first), first);
+  await p.getByRole('button', { name: 'Previous day in the chart' }).click(); await w(200);
+  check('19 the chart selection moves with a real button', (await detail()).includes(sd(day(2))) && (await detail()) !== first, await detail());
+  for (let i = 0; i < 4; i++) await p.getByRole('button', { name: 'Previous day in the chart' }).click(); await w(200);
+  check('19 the day without logs is a gap, not zero', (await detail()).includes(sd(day(6))) && /no logs/.test(await detail()) && /not zero intake/.test(await detail()), await detail());
+  await region('Daily logged calories').getByText('Show the numbers as a table').click(); await w(300);
+  const rows = (await region('Daily logged calories').locator('tbody tr').allInnerTexts()).map(r => r.replace(/\s+/g, ' ').trim());
+  const want = [...hist].reverse().map(d => d.status === 'none' ? `${sd(d.date)} – Nothing logged` : `${sd(d.date)} ${Math.round(d.kcal)} ${Math.round(d.by.breast_milk)} ${Math.round(d.by.solid)} ${Math.round(d.by.formula)}`);
+  check('19 the table has the same days and values as the chart scope', rows.length === 7 && rows.every((r, i) => r.startsWith(want[i])), JSON.stringify([rows.slice(0, 3), want.slice(0, 3)]));
+  const by = (k) => logged.reduce((a, d) => a + d.by[k], 0); const tot = by('breast_milk') + by('solid') + by('formula');
+  const donut = (await region('Nutrition breakdown').innerText()).replace(/\s+/g, ' ');
+  check('19 the breakdown shows calories and shares of the known total', donut.includes(`${Math.round(tot)} kcal logged`) && donut.includes(`Solids ${Math.round(by('solid'))} kcal · ${Math.round(by('solid') / tot * 100)}%`) && /Includes typical estimates/.test(donut), donut);
+  check('19 the target line is off until asked for', await p.getByRole('button', { name: 'Target off' }).getAttribute('aria-pressed') === 'false' && !(await has('set target')));
+  await p.getByRole('button', { name: 'Target off' }).click(); await w(200);
+  check('19 the target is described as the family setting, not a shortfall', await has('The dashed line is the target you set in Settings (850 kcal)') && await has('does not by itself mean too little was eaten'));
+  // Include today: scope, denominator and values move together, and the choice is remembered
+  await p.locator('label:has([role=switch])').click(); await w(1000);
+  const d7 = await rangeDays('days=7'); const l7 = d7.filter(d => d.status !== 'none'); const avg7 = l7.reduce((a, d) => a + d.kcal, 0) / l7.length;
+  t = await body();
+  check('17 including today changes the dates and the average together', await txt('[data-scope-dates]') === `${sd(day(6))} to ${sd(day(0))}` && t.includes(`Avg. logged intake ${Math.round(avg7)} kcal per logged day (${l7.length})`), await txt('[data-scope-dates]') + ' ' + Math.round(avg7));
+  await p.reload(); await w(1000);
+  check('17 the include today choice is kept after a reload', await p.getByRole('switch', { name: /Include today/ }).isChecked());
+  check('19 nursing time is offered as a trend only when minutes were recorded', await p.getByLabel('Trend metric').locator('option', { hasText: 'Direct nursing time' }).count() === 1);
+  await p.locator('label:has([role=switch])').click(); await w(900);
+  check('19 with today left out there is no nursing trend to choose', await p.getByLabel('Trend metric').locator('option', { hasText: 'Direct nursing time' }).count() === 0);
+  // Feeding summary
+  const fs = region('Feeding summary');
+  let f = (await fs.innerText()).replace(/\s+/g, ' ');
+  check('29 the daily view names its own day and keeps today available', f.includes('· today') && ['Expressed milk', 'Prepared formula', 'Bottles', 'Solid meals', 'Direct nursing', 'Reactions'].every(x => f.includes(x)), f.slice(0, 300));
+  check('29 nursing is time and sessions, never intake', /12 min/.test(f) && /intake not measured/.test(f), f);
+  check('29 formula in bottles and in bowls is shown apart', /\d+ ml in bottles, \d+ ml in bowls/.test(f), f);
+  await fs.getByRole('button', { name: 'Previous day' }).click(); await fs.getByRole('button', { name: 'Previous day' }).click(); await w(300);
+  const dayLabel = (await fs.locator('[aria-live]').first().innerText()).trim();
+  await p.getByLabel('Date range').selectOption('14'); await w(1000);
+  check('29 the chosen day is kept when the period changes', (await fs.locator('[aria-live]').first().innerText()).trim() === dayLabel && await txt('[data-scope-coverage]') === `${(await rangeDays('days=15')).slice(0, 14).filter(d => d.status !== 'none').length} of 14 days logged`, dayLabel + ' / ' + await txt('[data-scope-coverage]'));
+  await fs.getByRole('radio', { name: 'Period average' }).click(); await w(300); f = (await fs.innerText()).replace(/\s+/g, ' ');
+  check('29 period averages name the logged-day denominator and the coverage', /per logged day \(\d+\)/.test(f) && /Days with logs \d+ of 14 \d+ with known calories for all logged items/.test(f) && /Reactions \d logged in the whole period/.test(f), f);
+  // Trend selector
+  await p.getByLabel('Trend metric').selectOption('milkMl'); await w(300);
+  check('19 one trend chart switches metric and unit', /\d+ ml/.test(await txt('[data-trend-detail]')), await txt('[data-trend-detail]'));
+  await region('Feeding trends').getByText('Show the trend as a table').click(); await w(200);
+  check('19 the trend table leaves the unlogged day as a gap', /Nothing logged/.test(await region('Feeding trends').locator('table').innerText()));
+  await region('Nutrition breakdown').getByRole('button', { name: /^Solids:/ }).click(); await w(400);
+  check('19 choosing a source switches the trend, not the other figures', await p.getByLabel('Trend metric').inputValue() === 'solidKcal');
+  // Ranges
+  await p.getByLabel('Date range').selectOption('90'); await w(1200);
+  check('19 a long period is drawn as weekly bars and says so', await has('Each bar is one week: the mean per logged day of that week') && /of 90 days logged/.test(await txt('[data-scope-coverage]')));
+  await p.getByLabel('Date range').selectOption('all'); await w(1200);
+  check('19 all time starts at the first log', /all time/.test(await txt('[data-scope-dates]')) && (await txt('[data-scope-dates]')).startsWith(sd(day(9))), await txt('[data-scope-dates]'));
+  await p.getByLabel('Date range').selectOption('custom'); await w(400);
+  await p.getByLabel('First date').fill(day(2)); await p.getByLabel('Last date').fill(day(3)); await w(200);
+  check('19 custom dates in the wrong order are refused', await has('The first date must not be after the last date.') && await p.getByRole('button', { name: 'Use these dates' }).isDisabled());
+  await p.getByLabel('First date').fill(day(3)); await p.getByLabel('Last date').fill(day(2)); await p.getByRole('button', { name: 'Use these dates' }).click(); await w(1000);
+  check('19 custom dates set the scope, with no today switch when today is outside', await txt('[data-scope-dates]') === `${sd(day(3))} to ${sd(day(2))}` && await txt('[data-scope-coverage]') === '2 of 2 days logged' && await p.getByRole('switch').count() === 0, await txt('[data-scope-dates]') + ' ' + await txt('[data-scope-coverage]'));
+  // A failed load keeps the selection
+  await p.getByLabel('Date range').selectOption('30'); await w(900);
+  await api('POST', '/_failRange', { n: 4 }); await p.reload(); await w(4000);
+  check('19 a failed load says so and keeps the chosen period', await has('Insights could not be loaded') && await has('Your period and settings are kept') && await p.getByLabel('Date range').inputValue() === '30', (await body()).slice(0, 200));
+  await api('POST', '/_failRange', { n: 0 }); await p.getByRole('button', { name: 'Try again' }).click(); await w(1500);
+  check('19 after a retry the chosen period loads', /of 30 days logged/.test(await txt('[data-scope-coverage]')) && await p.getByLabel('Date range').inputValue() === '30', await txt('[data-scope-coverage]'));
+  await resetInsights();
+});
+
+await step('30 insights arithmetic: 991 kcal over 4 logged days', async () => {
+  await fresh(); await p.goto(B + '/insights'); await resetInsights();
+  const one = (d, kcal) => api('POST', '/entries', { who: 'baby', kind: 'meal', time: at(d, 12), items: [{ raw: 'x', foodName: 'Test food', qty: 1, unit: 'serving', kcal, manualKcal: true }], groups: [{ kind: 'bowl', fraction: 1 }] });
+  await one(4, 300); await one(3, 232); await one(2, 309); await one(1, 150);
+  await p.reload(); await w(1100); let t = await body();
+  check('30 991 known kcal over 4 logged days shows 248, and 3 unlogged days are not zeros', await txt('[data-scope-coverage]') === '4 of 7 days logged' && t.includes('Avg. logged intake 248 kcal per logged day (4)') && t.includes('991 kcal logged'), t.slice(0, 500));
+  await p.getByRole('button', { name: 'How the average logged intake is worked out' }).click(); await w(200);
+  check('30 the explanation shows 991 divided by 4', await has('991 known logged kcal divided by the 4 days with logs, out of 7 calendar days') && await has('3 days without logs are gaps'));
+  // Only an unknown item logged: the day is logged, the known subtotal is zero, and nothing divides by zero
+  await fresh(); await api('POST', '/entries', { who: 'baby', kind: 'meal', time: at(1, 12), items: [{ raw: '2 tbsp mystery stew', foodName: 'Mystery stew', qty: 2, unit: 'tbsp' }], groups: [{ kind: 'bowl', fraction: 1 }], acknowledgeUnknown: true });
+  await p.goto(B + '/insights'); await w(1100); t = await body();
+  check('30 a zero known subtotal shows no shares and no NaN', /No known calories logged in this period, so there are no shares/.test(t) && !/NaN|Infinity/.test(t) && await txt('[data-scope-coverage]') === '1 of 7 days logged' && /per meal not known/.test(t), t.slice(0, 600));
+  check('30 the unknown day is a known subtotal, not a zero day', /Known subtotal, 1 item without calories/.test(await txt('[data-day-detail]')), await txt('[data-day-detail]'));
+});
+
+await step('31 insights reactions', async () => {
+  await seed(); await p.goto(B + '/insights'); await resetInsights(); await p.goto(B + '/insights?tab=reactions'); await w(1000);
+  let t = await body();
+  check('31 recorded events and symptom types are counted', /Recorded events 2 Recorded events only/.test(t) && /Symptoms 3 types Logged only/.test(t) && /Vomiting · Moderate/.test(t) && /Hives, Fussy \/ gassy · Mild/.test(t), t.slice(0, 500));
+  const items = await p.locator('[data-reaction-list] > li').allInnerTexts();
+  check('31 events are in time order, oldest first', items.length === 2 && /Vomiting/.test(items[0]) && /Hives/.test(items[1]));
+  check('31 filters are behind one labelled button', await p.getByLabel('Symptom').count() === 0 && await p.getByRole('button', { name: 'Filter reactions. No filters on' }).count() === 1);
+  await p.getByText('Symptom and severity counts').click(); await w(200);
+  check('31 symptom counts can exceed the event count, and say so', await has('symptom counts can add up to more than the 2 events') && await has('Severity 3, moderate'));
+  await p.getByRole('button', { name: /Filter reactions/ }).click(); await w(400);
+  await p.getByLabel('Symptom').selectOption('vomiting'); await p.getByRole('button', { name: 'Apply filters' }).click(); await w(400); t = await body();
+  check('31 a filter updates the count and is shown as active', /Matching events 1 of 2 recorded/.test(t) && /Filtered: Vomiting/.test(t) && await p.getByRole('button', { name: 'Filter reactions. 1 filter on: Vomiting' }).count() === 1 && await p.getByLabel('Date range').inputValue() === '7', t.slice(0, 300));
+  await p.getByRole('button', { name: /Filter reactions/ }).click(); await w(300);
+  await p.getByLabel('Severity').selectOption('5'); await p.getByRole('button', { name: 'Apply filters' }).click(); await w(400);
+  check('31 filtered-out is told apart from no records', await has('No reactions match these filters') && await has('2 recorded reactions in this period are hidden by the filters'));
+  await p.getByRole('button', { name: 'Reset filters' }).click(); await w(300);
+  check('31 reset restores every recorded event', /Recorded events 2/.test(await body()) && await p.locator('[data-reaction-list] > li').count() === 2);
+  await p.getByRole('button', { name: 'View what was logged before' }).first().click(); await w(900); t = await body();
+  check('31 the exposure view shows the saved window and uses no causal wording', /Showing 2 to 48 hours before/.test(t) && /The last 2 hours before the reaction are left out/.test(t) && /Timing does not establish a cause/.test(t) && /not proof it was not eaten/.test(t), t.slice(600, 1200));
+  const n = (await dump()).reactions.length;
+  check('31 opening an event changes nothing', n === 2);
+  await fresh(); await p.goto(B + '/insights?tab=reactions'); await w(1500);
+  check('31 no records is worded as none logged, not as none occurred', await has('No reactions logged') && await has('That means none were logged, not that no symptoms occurred'));
 });
 
 await step('18 growth lives in Insights', async () => {
   await p.goto(B + '/settings'); await w(700);
   check('18 Settings has no weigh-in form', await p.getByLabel(/Weight/).count() === 0 && await has('Weights and lengths now live under Insights'));
-  await p.goto(B + '/insights?tab=growth'); await w(900); let t = await body();
-  check('18 latest weight and changes', /6\.9 kg/.test(t) && /\+190 g/.test(t) && /g\/day/.test(t), t.slice(0, 600));
-  check('18 no percentiles claimed', /Percentiles and WHO curves are not shown/.test(t));
-  await p.getByRole('button', { name: 'Add measurement' }).click(); await w(400);
+  await seed(); await p.goto(B + '/insights?tab=growth'); await w(900); let t = await body();
+  const fd = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  check('18 latest weight and length each carry their own date', t.includes(`Weight 6.9 kg ${fd(day(6))}`) && t.includes(`Length 67.5 cm ${fd(day(6))}`) && /3 eligible records/.test(t), t.slice(0, 400));
+  check('18 the period change uses the real dates and elapsed days', (await txt('[data-growth-change]')).includes(`+380 g 28 days, ${sd(day(34))} to ${sd(day(6))}`) && /\+13\.6 g\/day/.test(await txt('[data-growth-change]')), await txt('[data-growth-change]'));
+  check('18 no percentiles claimed', /WHO reference curves and percentiles are not shown/.test(t));
+  // A record an older version could have stored with a future date
+  const legacy = await api('POST', '/_legacyGrowth', { date: day(-3), weightKg: 7.1 });
+  await p.reload(); await w(900); t = await body();
+  check('18 a future-dated record is kept for review and left out of the figures', t.includes(`${fd(day(-3))} · 7.1 kg · Needs review`) && t.includes(`Weight 6.9 kg ${fd(day(6))}`) && (await txt('[data-growth-change]')).includes('+380 g 28 days') && (await dump()).growth.length === 4, t.slice(0, 500));
+  await p.goto(B + '/'); await w(800);
+  check('18 Today does not use the future-dated weight', /6\.9 kg/.test(await body()) && !/7\.1 kg/.test(await body()));
+  const rej = await fetch(B + '/api/growth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ date: day(-1), weightKg: 7, tzOffset: new Date().getTimezoneOffset() }) });
+  check('18 the server refuses a new measurement dated tomorrow', rej.status === 400 && (await dump()).growth.length === 4, String(rej.status));
+  await p.goto(B + '/insights?tab=growth'); await w(900);
+  await p.getByRole('button', { name: 'Add measurement' }).first().click(); await w(400);
   await p.getByRole('button', { name: 'Save measurement' }).click(); await w(300);
   check('18 empty measurement refused', await has('Enter a weight, a length, or both.'));
-  await p.getByLabel('Weight (kg)').fill('7.02'); await p.getByRole('button', { name: 'Save measurement' }).click(); await w(800);
-  check('18 measurement added', (await dump()).growth.length === 4 && await has('7.02 kg'));
+  await p.getByLabel('Date measured').fill(day(-1)); await p.getByLabel('Weight (kg)').fill('7.5'); await p.getByRole('button', { name: 'Save measurement' }).click(); await w(500);
+  check('18 the form refuses a future date', await has('A measurement cannot be dated after today') && (await dump()).growth.length === 4);
+  await p.getByRole('button', { name: 'Close' }).click(); await w(300);
+  // Length has its own points and unit
+  await p.getByRole('radio', { name: 'Length' }).click(); await w(300);
+  check('18 length change is in centimetres over its own dates', (await txt('[data-growth-change]')).includes(`+1.5 cm 28 days, ${sd(day(34))} to ${sd(day(6))}`) && /cm\/week/.test(await txt('[data-growth-change]')), await txt('[data-growth-change]'));
+  await p.getByRole('radio', { name: 'Weight' }).click(); await w(200);
+  await p.getByRole('button', { name: 'Previous measurement in the chart' }).click(); await w(200);
+  check('18 a chart point shows its exact date and value', (await txt('[data-growth-detail]')).includes(`${fd(day(20))}: 6.71 kg`), await txt('[data-growth-detail]'));
+  await p.getByLabel('Growth period').selectOption('7'); await w(300);
+  check('18 one point in a narrow period claims no change', await has('One weight measurement in this period. A single measurement says nothing about direction or rate.'));
+  await api('POST', '/growth', { date: day(6), weightKg: 6.95 }); await p.reload(); await w(900); await p.getByLabel('Growth period').selectOption('7'); await w(300);
+  check('18 two weights on one date give no rate', await has('all from the same date, so no change over time can be worked out') && !/NaN|Infinity/.test(await body()));
+  await p.getByLabel('Growth period').selectOption('all'); await w(200);
+  // Edit keeps the id
+  const before = (await dump()).growth; const target = before.find(g => g.date === day(20));
+  await p.getByRole('button', { name: `Actions for the measurement from ${fd(day(20))}` }).click(); await w(300);
+  check('18 the row menu offers edit and delete', await p.getByRole('dialog').getByRole('button', { name: 'Edit measurement' }).count() === 1 && await p.getByRole('dialog').getByRole('button', { name: 'Delete measurement' }).count() === 1);
+  await p.getByRole('button', { name: 'Edit measurement' }).click(); await w(400);
+  await p.getByLabel('Weight (kg)').fill('6.75'); await p.getByLabel('Length (cm, optional)').fill('66.5'); await p.getByRole('button', { name: 'Save changes' }).click(); await w(800);
+  let after = (await dump()).growth; const same = after.find(g => g._id === target._id);
+  check('18 a correction keeps the record id and updates the views', after.length === before.length && same?.weightKg === 6.75 && same?.lengthCm === 66.5 && await has('6.75 kg'), JSON.stringify(same));
+  // Review the future record: correcting its date makes it count, same id
+  await p.locator('[data-growth-review]').getByRole('button', { name: 'Review' }).click(); await w(400);
+  await p.getByLabel('Date measured').fill(day(0)); await p.getByRole('button', { name: 'Save changes' }).click(); await w(800); t = await body();
+  after = (await dump()).growth;
+  check('18 a reviewed record counts again under the same id', after.find(g => g._id === legacy._id)?.date === day(0) && await p.locator('[data-growth-review]').count() === 0 && t.includes(`Weight 7.1 kg ${fd(day(0))}`) && t.includes(`Length 67.5 cm ${fd(day(6))}`), t.slice(0, 300));
+  check('18 weight and length dates are not assumed to match', /Weight and length were measured on different dates/.test(t));
+  await p.getByRole('button', { name: `Actions for the measurement from ${fd(day(0))}` }).click(); await w(300);
+  await p.getByRole('button', { name: 'Delete measurement' }).click(); await w(300);
+  check('18 delete asks first', await p.getByRole('alertdialog').count() === 1 && (await dump()).growth.length === after.length);
+  await p.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click(); await w(700);
+  check('18 delete removes one record', (await dump()).growth.length === after.length - 1);
+  await api('POST', '/growth', { date: day(40), weightKg: 6.4 }); await api('POST', '/growth', { date: day(50), lengthCm: 65 }); await p.reload(); await w(900);
+  check('18 the overview lists the five most recent', await p.getByRole('region', { name: 'Recent measurements' }).locator('[data-growth-row]').count() === 5);
+  await p.getByRole('button', { name: /View all/ }).click(); await w(300);
+  check('18 the full history is one tap away', await p.getByRole('dialog').locator('[data-growth-row]').count() === after.length + 1);
   await fresh(); await api('POST', '/growth', { date: day(1), weightKg: 6.9 }); await p.goto(B + '/insights?tab=growth'); await w(800);
-  check('18 one weight shows no trend', await has('a single weight says nothing about direction or rate'));
+  check('18 one weight shows no trend', await has('A single measurement says nothing about direction or rate') && await has('Length Not recorded'));
 });
 
 await step('22 failed save keeps the form, drafts survive', async () => {
@@ -706,7 +862,7 @@ await step('22b history is not silently recalculated', async () => {
 
 await step('23 empty states', async () => {
   await fresh();
-  for (const [url, text] of [['/', /Nothing logged/i], ['/insights', /Nothing logged in the last 7 days/], ['/insights?tab=reactions', /No reactions logged/], ['/insights?tab=growth', /No weight recorded yet/], ['/foods?tab=meals', /No saved meals yet/], ['/foods?tab=favorites', /No favourites yet/]]) {
+  for (const [url, text] of [['/', /Nothing logged/i], ['/insights', /Nothing logged in this period/], ['/insights?tab=reactions', /No reactions logged/], ['/insights?tab=growth', /No measurements yet/], ['/foods?tab=meals', /No saved meals yet/], ['/foods?tab=favorites', /No favourites yet/]]) {
     await p.goto(B + url); await w(700); const t = await body(); check('23 empty state ' + url, text.test(t), t.slice(0, 200));
   }
   await p.goto(B + '/'); await w(600); const t = await body();
@@ -781,18 +937,6 @@ await step('28 prepared batch: nothing counted until a portion is logged', async
   await p.getByRole('alertdialog').getByRole('button', { name: 'Remove batch' }).click(); await w(700);
   d = await dump();
   check('28 the batch is gone and its portions are kept', d.batches.length === 0 && d.entries.length === 2);
-});
-
-await step('29 insights daily feeding summary', async () => {
-  await seed(); await p.goto(B + '/insights'); await w(1000);
-  const card = p.getByRole('region', { name: 'Daily summary' });
-  let t = (await card.innerText()).replace(/\s+/g, ' ');
-  check('29 the summary lists milk, formula, bottles, solids, nursing and reactions', ['Expressed milk', 'Prepared formula', 'Bottles', 'Solid meals', 'Direct nursing', 'Reactions'].every(x => t.includes(x)), t.slice(0, 400));
-  check('29 nursing is shown as time, never as intake', /12 min/.test(t) && /intake not measured/.test(t), t);
-  await card.getByRole('button', { name: 'Previous day' }).click(); await w(400);
-  const t2 = (await card.innerText()).replace(/\s+/g, ' ');
-  check('29 the previous day can be opened', t2 !== t && /Bottles/.test(t2), t2.slice(0, 200));
-  check('29 no reactions is worded as none logged, not as proof', /None logged/.test(t) || /None logged/.test(t2) || /Reactions \d/.test(t2), t2);
 });
 
 await step('settings target toggle', async () => {

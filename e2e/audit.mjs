@@ -55,6 +55,10 @@ const fillMeal = async (t) => { const box = p.locator('#meal-text'); if (!(await
   await go(`/log/reaction?id=${rx._id}`, 'reaction-edit');
   await go('/insights', 'insights', () => p.getByText('Show the numbers as a table').click());
   await go('/insights?tab=reactions', 'insights-reactions');
+  await go('/insights?tab=reactions', 'insights-reactions-filter', () => p.getByRole('button', { name: /Filter reactions/ }).click());
+  await go('/insights', 'insights-info', () => p.getByRole('button', { name: 'How the average logged intake is worked out' }).click());
+  await go('/insights', 'insights-custom', () => p.getByLabel('Date range').selectOption('custom'));
+  await go('/insights?tab=growth', 'growth-menu', () => p.getByRole('button', { name: /^Actions for the measurement/ }).first().click());
   await go('/insights?tab=growth', 'growth');
   await go('/insights?tab=growth&add=1', 'growth-add');
   await go('/insights/report', 'report');

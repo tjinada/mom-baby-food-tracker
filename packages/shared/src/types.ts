@@ -337,6 +337,15 @@ export interface DayTotals {
   solidMeals: number;
   solidKcal: number;
   feeds: number;
+  /** Solid meals whose every item has known calories, and the solid calories in those meals. Used for the per-meal mean. */
+  knownSolidMeals: number;
+  knownSolidMealKcal: number;
+  /** Milk and formula drunk from bottles (feeds that are only milk or only formula), in ml. */
+  bottleMilkMl: number;
+  bottleFormulaMl: number;
+  /** Milk and prepared formula eaten as an ingredient of a solid meal, in ml. Bottle plus bowl equals milkMl / formulaMl. */
+  bowlMilkMl: number;
+  bowlFormulaMl: number;
 }
 export interface RangeDay extends DayTotals {
   /** Local calendar date, YYYY-MM-DD. */
