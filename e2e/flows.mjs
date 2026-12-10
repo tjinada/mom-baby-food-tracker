@@ -410,6 +410,22 @@ await step('13h a pouch can be logged in tablespoons, and an amount changed from
   check('13h the list box opens with the same ingredients, for pasting', await p.locator('#meal-text').isVisible() && await p.getByRole('button', { name: 'Hide the list box' }).count() === 1);
 });
 
+await step('24c spoons can be picked for a food with only a weight', async () => {
+  await fresh(); await api('POST', '/foods', { name: 'Ground beef, cooked', aliases: [], source: 'custom', kcalPer100g: 250, gramsPer: {}, allergens: [] });
+  await p.goto(B + '/log/meal?who=baby'); await w(500);
+  await fillMeal('30 g ground beef'); await w(800);
+  await p.getByRole('button', { name: /Ground beef, cooked/ }).first().click(); await w(500);
+  const s = p.locator('[data-sheet-panel]');
+  const opts = await s.getByLabel('Unit').locator('option').allTextContents();
+  check('24c tbsp and tsp are offered first', opts[0] === 'tbsp' && opts[1] === 'tsp', opts.join(','));
+  await s.getByLabel('Amount', { exact: true }).fill('2'); await s.getByLabel('Unit').selectOption('tbsp'); await w(300);
+  check('24c it says the spoon weight is asked once', await has('then enter once how much 1 tbsp of this food weighs'));
+  await s.getByRole('button', { name: 'Update', exact: true }).click(); await w(700);
+  check('24c the weight of one tbsp is asked', await has('How much does 1 tbsp of ground beef, cooked weigh?'));
+  await p.locator('#unit-weight').fill('10'); await p.locator('[data-sheet-panel]').getByRole('button', { name: 'Save', exact: true }).click(); await w(900);
+  check('24c 2 tbsp at 10 g each is 50 kcal', await has('50 kcal'), (await body()).slice(0, 600));
+});
+
 await step('25 mixed bowl: ingredients, then how much baby ate', async () => {
   await fresh(); await p.goto(B + '/'); await w(600);
   await p.getByRole('navigation').getByRole('button', { name: /Log/ }).click(); await w(400);

@@ -121,6 +121,7 @@ export function LogMealPage() {
   const [usedSavedId, setUsedSavedId] = useState<string>();
   const [error, setError] = useState<string>();
   const [lineSheet, setLineSheet] = useState<LineView>();
+  const [reopenRaw, setReopenRaw] = useState<string>();
   const [allergenSheet, setAllergenSheet] = useState<LineView>();
   const [addOpen, setAddOpen] = useState(false);
   const [pendingDraft, setPendingDraft] = useState<{ data: MealDraft; savedAt: Date }>();
@@ -421,10 +422,19 @@ export function LogMealPage() {
   };
 
   /** Rewrite one line's amount and unit in the text, keeping its food, its bowl/separate choice and its allergen review. */
+  useEffect(() => {
+    if (!reopenRaw) return;
+    const l = lines.find((x) => x.raw.trim() === reopenRaw.trim());
+    if (l) { setLineSheet(l); setReopenRaw(undefined); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reopenRaw, lines]);
+
   const changeAmount = (line: LineView, qty: number, unit: Unit) => {
     const next = `${num(qty, 2)} ${unit} ${line.foodText}`;
     setLineSheet(undefined);
     if (next === line.raw) return;
+    // A spoon whose weight is not known yet: come straight back to ask for it
+    if (line.food && kcalFor(line.food, qty, unit).kcal === undefined) setReopenRaw(next);
     touch();
     setText((t) => {
       const rows = t.split('\n');
@@ -1178,7 +1188,10 @@ function AmountEditor({ line, onSave }: { line: LineView; onSave: (qty: number, 
   const food = line.food!;
   const units = useMemo(() => {
     const us = usableUnits(food);
-    return us.includes(line.unit) ? us : [line.unit, ...us];
+    // Spoons are always offered for a weighed food: the weight of one spoon is asked once, then remembered
+    const spoons = food.noWeightBasis ? [] : (['tbsp', 'tsp'] as Unit[]).filter((u) => !us.includes(u));
+    const all = [...spoons, ...us];
+    return all.includes(line.unit) ? all : [line.unit, ...all];
   }, [food, line.unit]);
   const [qty, setQty] = useState(String(Math.round(line.qty * 100) / 100));
   const [unit, setUnit] = useState<Unit>(line.unit);
@@ -1204,7 +1217,7 @@ function AmountEditor({ line, onSave }: { line: LineView; onSave: (qty: number, 
         </button>
       </div>
       <p className="num text-[13px] text-slate-700" aria-live="polite">
-        {!(amount !== undefined && amount > 0) ? 'Enter an amount above 0.' : cals !== undefined ? `${kcal(cals)} kcal for this amount` : `Calories for 1 ${unitLabel(unit)} of this food are not known yet.`}
+        {!(amount !== undefined && amount > 0) ? 'Enter an amount above 0.' : cals !== undefined ? `${kcal(cals)} kcal for this amount` : (unit === 'tbsp' || unit === 'tsp') && !food.noWeightBasis ? `Tap Update, then enter once how much 1 ${unitLabel(unit)} of this food weighs.` : `Calories for 1 ${unitLabel(unit)} of this food are not known yet.`}
       </p>
     </div>
   );
