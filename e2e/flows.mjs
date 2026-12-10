@@ -402,6 +402,8 @@ await step('13h a pouch can be logged in tablespoons, and an amount changed from
   await p.getByPlaceholder('Search your foods').last().fill('banana puree'); await w(400);
   await p.getByRole('dialog').getByRole('button', { name: /Banana puree/ }).first().click(); await w(400);
   await p.getByRole('dialog').getByRole('button', { name: 'Add to meal' }).click(); await w(700);
+  await w(600);
+  check('13h the new ingredient row is in view after adding', await p.locator('#meal-rows > *').last().evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; }));
   check('13h a second ingredient joins the bowl', (await p.locator('#meal-text').inputValue()).split('\n').length === 2 && await has('How much did baby eat?') && await has('Whole bowl:'));
   await p.getByRole('button', { name: /Baby Gourmet Just Banana/ }).first().click(); await w(500);
   await p.getByRole('dialog').getByRole('button', { name: 'Remove from this meal' }).click(); await w(600);
@@ -424,6 +426,21 @@ await step('24c spoons can be picked for a food with only a weight', async () =>
   check('24c the weight of one tbsp is asked', await has('How much does 1 tbsp of ground beef, cooked weigh?'));
   await p.locator('#unit-weight').fill('10'); await p.locator('[data-sheet-panel]').getByRole('button', { name: 'Save', exact: true }).click(); await w(900);
   check('24c 2 tbsp at 10 g each is 50 kcal', await has('50 kcal'), (await body()).slice(0, 600));
+});
+
+await step('24d Today: no quick log row, timeline rows open on tap', async () => {
+  await seed(); await p.goto(B + '/'); await w(1000);
+  check('24d the Quick log row is gone', !(await has('Quick log')) && await p.getByRole('region', { name: 'Quick log' }).count() === 0);
+  const rows = p.locator('[data-row-toggle]');
+  const n = await rows.count();
+  check('24d the day has rows, all closed', n > 0 && await p.locator('[data-row-toggle][aria-expanded="true"]').count() === 0, String(n));
+  const hs = await rows.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+  check('24d a closed row is one short strip', Math.max(...hs) <= 64, hs.join(','));
+  check('24d edit and delete are tucked inside', await p.getByRole('button', { name: /^Delete / }).count() === 0);
+  await rows.first().click(); await w(300);
+  check('24d a tapped row shows its details and actions', await rows.first().getAttribute('aria-expanded') === 'true' && await p.getByRole('button', { name: /^Edit / }).count() === 1 && await p.getByRole('button', { name: /^Delete / }).count() === 1);
+  await rows.first().click(); await w(300);
+  check('24d tapping again closes it', await p.getByRole('button', { name: /^Delete / }).count() === 0);
 });
 
 await step('25 mixed bowl: ingredients, then how much baby ate', async () => {

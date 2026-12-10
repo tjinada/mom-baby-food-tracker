@@ -478,6 +478,8 @@ export function LogMealPage() {
     touch();
     setText((t) => (t.trim() ? `${t.replace(/\s+$/, '')}\n${lineText}` : lineText));
     if (foodId) setPins((p) => ({ ...p, [lineText]: foodId }));
+    // Once the sheet and the keyboard are gone, show the new row instead of wherever the page landed
+    window.setTimeout(() => document.getElementById('meal-rows')?.lastElementChild?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 350);
   };
 
   const savedForWho = saved.filter((s) => s.who === who);

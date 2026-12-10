@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, HelpCircle, Milk, Pencil, Plus, Soup, StickyNote, Trash2, Utensils, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, HelpCircle, Pencil, Plus, StickyNote, Trash2, X } from 'lucide-react';
 import {
+  ALLERGEN_LABELS,
   REACTION_LABELS,
   SEVERITY_LABELS,
   ageText,
@@ -15,7 +16,7 @@ import {
 } from '@mbft/shared';
 import { useDay, useGrowth, useSettings, useWrite } from '@/api/hooks';
 import { addDays, dayRange, formatDate, formatTime, localDate, toLocalInput, fromLocalInput } from '@/lib/dates';
-import { dateQuery, setSelectedDate, useSelectedDate } from '@/lib/appState';
+import { setSelectedDate, useSelectedDate } from '@/lib/appState';
 import { kcal, num, qtyText, unitLabel } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { KcalRing } from '@/components/KcalRing';
@@ -63,7 +64,6 @@ export function TodayPage() {
   const totals: DayTotals | undefined = day ? (day.totals ?? summarizeDay(day.entries)) : undefined;
   const showTarget = settings?.showKcalTarget !== false;
   const target = showTarget ? (day?.target ?? settings?.dailyKcalTarget) : undefined;
-  const dq = dateQuery('&', date);
   const age = settings?.birthDate ? ageText(settings.birthDate, dayRange(date).from) : undefined;
   const openPicker = () => {
     const el = dateInput.current;
@@ -138,16 +138,6 @@ export function TodayPage() {
 
       <WeightCard />
 
-      <section aria-label="Quick log" className="flex flex-col gap-2">
-        <h2 className="section-title">Quick log</h2>
-        <div className="grid grid-cols-4 gap-2">
-          <QuickLink to={`/log/milk?type=breast_milk${dq}`} icon={<Milk className="h-6 w-6 text-milk" strokeWidth={1.9} />} label="Milk" />
-          <QuickLink to={`/log/meal?who=baby${dq}`} icon={<Soup className="h-6 w-6 text-solid" strokeWidth={1.9} />} label="Solids" />
-          <QuickLink to={`/log/meal?who=mom${dq}`} icon={<Utensils className="h-6 w-6 text-momc" strokeWidth={1.9} />} label="Mom" />
-          <QuickLink to={`/log/reaction${dateQuery('?', date)}`} icon={<AlertTriangle className="h-6 w-6 text-rx" strokeWidth={1.9} />} label="Reaction" />
-        </div>
-      </section>
-
       <section aria-label="Timeline" className="flex flex-col gap-2">
         <h2 className="section-title">Timeline</h2>
         {rows.length > 0 && (
@@ -170,7 +160,7 @@ export function TodayPage() {
           </div>
         ) : rows.length === 0 && !isError ? (
           <EmptyState title={isToday ? 'Nothing logged yet today' : 'Nothing logged on this day'}>
-            {isToday ? 'Use Quick log above, or the Log button below.' : 'To add something you missed, use Quick log above. It will be saved on this day.'}
+            {isToday ? 'Use the Log button below to add the first one.' : 'To add something you missed, use the Log button below. It will be saved on this day.'}
           </EmptyState>
         ) : shown.length === 0 ? (
           <EmptyState title="Nothing matches this filter" actions={<button type="button" className="btn-secondary" onClick={() => setFilter('all')}>Show all {rows.length}</button>}>
@@ -276,15 +266,6 @@ function WeightCard() {
   );
 }
 
-function QuickLink({ to, icon, label }: { to: string; icon: React.ReactNode; label: string }) {
-  return (
-    <Link to={to} className="card flex min-h-[72px] flex-col items-center justify-center gap-1.5 text-[13px] font-semibold transition active:scale-[0.97]">
-      {icon}
-      {label}
-    </Link>
-  );
-}
-
 /** "Rice cereal, Formula +3 more" using the part of each name before the first comma. */
 function shortList(names: string[]): string {
   const short = names.map((n) => n.split(',')[0].split(' (')[0]);
@@ -293,6 +274,7 @@ function shortList(names: string[]): string {
 
 function EntryRow({ e }: { e: Entry }) {
   const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
   const del = useWrite('delete', () => `/entries/${e._id}`);
   const kind = entryFeedKind(e);
   const isBaby = e.who === 'baby';
@@ -321,95 +303,108 @@ function EntryRow({ e }: { e: Entry }) {
           : e.items.map((i) => i.foodName).join(', ');
   const editTo = kind === 'nursing' || (bottle && e.items.length === 1 && e.feed) ? `/log/milk?id=${e._id}` : `/log/meal?id=${e._id}`;
 
+  const eatenText = bowl?.prepared && bowl.eaten ? `${num(bowl.eaten.qty, 2)} of ${num(bowl.prepared.qty, 2)} ${unitLabel(bowl.prepared.unit)} eaten` : e.fractionEaten < 0.995 && !(e.groups && e.groups.length > 1) ? `${Math.round(e.fractionEaten * 100)}% eaten` : undefined;
+  const list = !(kind === 'nursing' || (bottle && e.items.length === 1));
+  const remove = async () => {
+    if (!(await confirmDialog({ title: 'Delete this entry?', body: `${formatTime(e.time)} · ${title}`, confirmLabel: 'Delete', danger: true }))) return;
+    del.mutate(undefined, { onSuccess: () => toast('Entry deleted'), onError: () => toast('Could not delete. Try again.', 'error') });
+  };
+
   return (
-    <li className="flex items-stretch gap-2">
-      <span className="num w-[3.4rem] shrink-0 pt-3.5 text-[13px] text-slate-600">{formatTime(e.time)}</span>
-      <div className="card flex min-w-0 flex-1 items-start gap-3 p-3">
-        <KindIcon kind={kind} />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-2">
-            <p className="min-w-0 break-words text-[15px] font-semibold leading-snug">{title}</p>
-            {isBaby && (
-              <p className="num shrink-0 text-[15px] font-semibold">
-                {status === 'unknown' ? <span className="text-slate-600">Unknown</span> : `${e.kcalEstimated ? '~' : ''}${kcal(e.totalKcal)} kcal`}
-              </p>
-            )}
-          </div>
-          <p className="text-[13px] font-medium">
-            <span className={KIND[kind].text}>{isBaby ? KIND[kind].label : "Mom's meal"}</span>
-          </p>
-          <p className="line-clamp-2 break-words text-[13px] text-slate-600">{sub}</p>
-          <div className="mt-1 flex flex-wrap items-center gap-1">
+    <li className="card overflow-hidden">
+      <button type="button" data-row-toggle aria-expanded={open} className="flex min-h-[56px] w-full items-center gap-3 px-3 py-2 text-left" onClick={() => setOpen(!open)}>
+        <KindIcon kind={kind} size="sm" />
+        <span className="min-w-0 flex-1">
+          <span className={cn('block text-[15px] font-semibold leading-snug', open ? 'break-words' : 'truncate')}>{title}</span>
+          <span className="block truncate text-[13px] text-slate-600">
+            <span className="num">{formatTime(e.time)}</span> · <span className={cn('font-medium', KIND[kind].text)}>{isBaby ? KIND[kind].label : "Mom's meal"}</span>
+            {e.allergens.length > 0 && !open ? ` · ${e.allergens.map((a) => ALLERGEN_LABELS[a] ?? a).join(', ')}` : ''}
+          </span>
+        </span>
+        {isBaby && (
+          <span className="num shrink-0 text-[15px] font-semibold">
+            {status === 'unknown' ? <span className="text-slate-600">Unknown</span> : `${e.kcalEstimated ? '~' : ''}${kcal(e.totalKcal)} kcal`}
+          </span>
+        )}
+        <ChevronDown aria-hidden className={cn('h-5 w-5 shrink-0 text-slate-500 transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <div className="flex flex-col gap-2 border-t border-slate-100 px-3 pb-2 pt-2.5">
+          {list ? (
+            <ul className="flex flex-col gap-0.5 text-[14px] text-slate-700">
+              {e.items.map((i, n) => (
+                <li key={n} className="break-words">{isBaby ? `${qtyText(i.qty, i.unit)} ` : ''}{i.foodName}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="break-words text-[14px] text-slate-700">{sub}</p>
+          )}
+          {list && isBaby && eatenText && <p className="num text-[13px] text-slate-600">{eatenText}</p>}
+          <div className="flex flex-wrap items-center gap-1">
             {isBaby && status === 'partial' && <UnknownBadge count={unknown} />}
             {isBaby && e.kcalEstimated && status !== 'unknown' && <Badge>Estimate</Badge>}
             {e.items.some((i) => i.allergensUnsure) && <Badge tone="warn" icon={<HelpCircle className="h-3 w-3" aria-hidden />}>Allergens not sure</Badge>}
             <AllergenChips allergens={e.allergens} />
-            {e.notes && (
-              <span className="chip bg-elevated text-slate-700" title={e.notes}>
-                <StickyNote className="h-3 w-3" aria-hidden /> <span className="max-w-[9rem] truncate">{e.notes}</span>
-              </span>
-            )}
+          </div>
+          {e.notes && (
+            <p className="flex items-start gap-1.5 break-words text-[13px] text-slate-600">
+              <StickyNote className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden /> {e.notes}
+            </p>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" aria-label={`Edit ${title}`} className="btn-secondary" onClick={() => navigate(editTo)}>
+              <Pencil className="h-4 w-4" aria-hidden /> Edit
+            </button>
+            <button type="button" aria-label={`Delete ${title}`} className="btn-secondary text-red-700" onClick={remove}>
+              <Trash2 className="h-4 w-4" aria-hidden /> Delete
+            </button>
           </div>
         </div>
-        <div className="-my-1 -mr-1.5 flex shrink-0 flex-col">
-          <button type="button" aria-label={`Edit ${title}`} className="icon-btn" onClick={() => navigate(editTo)}>
-            <Pencil className="h-[18px] w-[18px]" />
-          </button>
-          <button
-            type="button"
-            aria-label={`Delete ${title}`}
-            className="icon-btn hover:bg-red-50 hover:text-red-700"
-            onClick={async () => {
-              if (!(await confirmDialog({ title: 'Delete this entry?', body: `${formatTime(e.time)} · ${title}`, confirmLabel: 'Delete', danger: true }))) return;
-              del.mutate(undefined, { onSuccess: () => toast('Entry deleted'), onError: () => toast('Could not delete. Try again.', 'error') });
-            }}
-          >
-            <Trash2 className="h-[18px] w-[18px]" />
-          </button>
-        </div>
-      </div>
+      )}
     </li>
   );
 }
 
 function ReactionRow({ r }: { r: Reaction }) {
   const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
   const del = useWrite('delete', () => `/reactions/${r._id}`);
   const labels = r.types.map((t) => (t === 'other' && r.otherText ? r.otherText : REACTION_LABELS[t])).filter(Boolean).join(', ') || 'Reaction';
+  const remove = async () => {
+    if (!(await confirmDialog({ title: 'Delete this reaction?', body: labels, confirmLabel: 'Delete', danger: true }))) return;
+    del.mutate(undefined, { onSuccess: () => toast('Reaction deleted'), onError: () => toast('Could not delete. Try again.', 'error') });
+  };
   return (
-    <li className="flex items-stretch gap-2">
-      <span className="num w-[3.4rem] shrink-0 pt-3.5 text-[13px] text-slate-600">{formatTime(r.time)}</span>
-      <div className="card min-w-0 flex-1 p-3 ring-rx/50">
-        <div className="flex items-start gap-3">
-          <KindIcon kind="reaction" />
-          <div className="min-w-0 flex-1">
-            <p className="break-words text-[15px] font-semibold leading-snug">{labels}</p>
-            <p className="text-[13px] font-medium text-rx">Reaction · severity {r.severity} of 5, {SEVERITY_LABELS[r.severity]?.toLowerCase()}</p>
-            {r.endTime && <p className="num text-[13px] text-slate-600">Settled at {formatTime(r.endTime)}</p>}
-            {r.notes && <p className="break-words text-[13px] text-slate-600">{r.notes}</p>}
-          </div>
-          <div className="-my-1 -mr-1.5 flex shrink-0 flex-col">
-            <button type="button" aria-label="Edit reaction and see foods logged before it" className="icon-btn" onClick={() => navigate(`/log/reaction?id=${r._id}`)}>
-              <Pencil className="h-[18px] w-[18px]" />
+    <li className="card overflow-hidden ring-rx/50">
+      <button type="button" data-row-toggle aria-expanded={open} className="flex min-h-[56px] w-full items-center gap-3 px-3 py-2 text-left" onClick={() => setOpen(!open)}>
+        <KindIcon kind="reaction" size="sm" />
+        <span className="min-w-0 flex-1">
+          <span className={cn('block text-[15px] font-semibold leading-snug', open ? 'break-words' : 'truncate')}>{labels}</span>
+          <span className="block truncate text-[13px] text-slate-600">
+            <span className="num">{formatTime(r.time)}</span> · <span className="font-medium text-rx">Reaction · severity {r.severity} of 5</span>
+          </span>
+        </span>
+        <ChevronDown aria-hidden className={cn('h-5 w-5 shrink-0 text-slate-500 transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <div className="flex flex-col gap-2 border-t border-slate-100 px-3 pb-2 pt-2.5">
+          <p className="text-[13px] font-medium text-rx">Severity {r.severity} of 5, {SEVERITY_LABELS[r.severity]?.toLowerCase()}</p>
+          {r.endTime && <p className="num text-[13px] text-slate-600">Settled at {formatTime(r.endTime)}</p>}
+          {r.notes && <p className="break-words text-[13px] text-slate-600">{r.notes}</p>}
+          {r.types.includes('vomiting') && <VomitEpisodes r={r} />}
+          <Link to={`/log/reaction?id=${r._id}`} className="flex min-h-[44px] items-center text-sm font-semibold text-primary-700">
+            Foods logged before this reaction
+          </Link>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" aria-label="Edit reaction and see foods logged before it" className="btn-secondary" onClick={() => navigate(`/log/reaction?id=${r._id}`)}>
+              <Pencil className="h-4 w-4" aria-hidden /> Edit
             </button>
-            <button
-              type="button"
-              aria-label="Delete reaction"
-              className="icon-btn hover:bg-red-50 hover:text-red-700"
-              onClick={async () => {
-                if (!(await confirmDialog({ title: 'Delete this reaction?', body: labels, confirmLabel: 'Delete', danger: true }))) return;
-                del.mutate(undefined, { onSuccess: () => toast('Reaction deleted'), onError: () => toast('Could not delete. Try again.', 'error') });
-              }}
-            >
-              <Trash2 className="h-[18px] w-[18px]" />
+            <button type="button" aria-label="Delete reaction" className="btn-secondary text-red-700" onClick={remove}>
+              <Trash2 className="h-4 w-4" aria-hidden /> Delete
             </button>
           </div>
         </div>
-        {r.types.includes('vomiting') && <VomitEpisodes r={r} />}
-        <Link to={`/log/reaction?id=${r._id}`} className="mt-1 flex min-h-[44px] items-center text-sm font-semibold text-primary-700">
-          Foods logged before this reaction
-        </Link>
-      </div>
+      )}
     </li>
   );
 }
