@@ -505,6 +505,17 @@ await step('24f Today: weight under the age, one filter control, repeat opens a 
   await p.goto(B + '/?date=' + day(40)); await w(400);
 });
 
+await step('24g a food named with the word formula keeps only its own allergen tags', async () => {
+  await fresh(); await api('PUT', '/settings', { formulaSpoons: 'prepared' }); await api('POST', '/foods', { name: 'Formula - Rice Test', aliases: [], source: 'custom', kcalPer100g: 68, density: 1, gramsPer: {}, allergens: ['soy', 'corn'], category: 'formula', prep: 'prepared' });
+  await p.goto(B + '/log/meal?who=baby'); await w(500);
+  await fillMeal('4 tbsp Formula - Rice Test'); await w(800);
+  const row = await p.locator('#meal-rows').innerText();
+  check('24g soy and corn are shown, dairy is not guessed from the name', /Soy/.test(row) && /Corn/.test(row) && !/Dairy/.test(row), row.replace(/\n/g, ' | '));
+  await p.locator('button.btn-primary').last().click(); await w(900);
+  const e = (await dump()).entries[0];
+  check('24g the logged meal stores soy and corn only', JSON.stringify([...(e?.allergens ?? [])].sort()) === '["corn","soy"]', JSON.stringify(e?.allergens));
+});
+
 await step('25 mixed bowl: ingredients, then how much baby ate', async () => {
   await fresh(); await p.goto(B + '/'); await w(600);
   await p.getByRole('navigation').getByRole('button', { name: /Log/ }).click(); await w(400);

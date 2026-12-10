@@ -25,7 +25,7 @@ The work is in five local commits grouped by phase. The screens were written tog
 | `pnpm --filter @mbft/shared test` | 94 of 94 pass (50 engine tests) |
 | `pnpm --filter @mbft/shared build`, `pnpm --filter @mbft/frontend build` | pass |
 | `tsc --noEmit` for frontend and backend | pass |
-| `e2e/flows.mjs` (acceptance checks, mock API) | 215 of 215 pass, no console errors |
+| `e2e/flows.mjs` (acceptance checks, mock API) | 232 of 232 pass, no console errors |
 | `e2e/audit.mjs` (24 screens and sheets; dark at 320/375/390/430, light at 320/390) | 0 contrast failures (WCAG AA), 0 horizontal overflow, 0 touch targets under 44 px after one fix. The script also reports "unlabeled" inputs inside the closed Advanced section of the food form; these are false positives (the labels exist but are hidden with the section). |
 | `packages/backend/test/barcode.test.ts` (scan mapping, no database) | 4 of 4 pass |
 | `packages/backend/test/usda.test.ts` (retries when USDA answers 400 or 5xx, USDA replaced by a stand-in) | 4 of 4 pass |
@@ -141,3 +141,39 @@ Not deployed. Not pushed.
 - **Steps**: merge to `main`, `git pull` on the server, `docker compose up -d --build`.
 - **Rollback**: check out the previous commit and rebuild. Records written by the new version stay readable by the old one because it ignores the extra fields. Two things to know: the old version shows nursing sessions with 0 kcal, and counts unknown items as 0 again.
 - **Things to look at with real data after deploying**: old nursing entries that carry a per-minute calorie estimate (they keep their stored calories and are not recalculated); any saved meal whose text says just "formula" (it will ask prepared or powder the next time it is used).
+
+## V2 refinement (10 December 2026)
+
+Source: `Food_Tracker_V2_UX_Refinement.pdf` and the prompt that came with it. Tested in a simulated browser against the mock server with sample data only. Not tested on a real iPhone. Nothing was pushed or deployed by this work, and no production record or setting was changed. No data model change and no migration.
+
+| # | Change | Priority | Status | Files | Tests |
+|---|---|---|---|---|---|
+| A1 | Weight under the age, as of the selected day, opens Growth. "Add weight" when none, "No weight by this day" when only later ones exist. Weight card and sparkline removed. | A | Done | `pages/TodayPage.tsx` | flows 24f |
+| A2 | One filter control opens a sheet (All activity, Baby feedings, Mom's meals, Reactions). Active filter shown beside Timeline with a count, "Show all" to reset, recovery action when nothing matches. Totals unaffected. | A | Done | `pages/TodayPage.tsx` | flows 24f |
+| A3 | No quick-log card on Today. | A | Already done 9 Dec | | flows 24d |
+| A4 | Compact header and intake card. "kcal to target" only on today; past days say "of the N kcal target". Empty categories read "Not logged". | A | Done | `pages/TodayPage.tsx` | flows, audit |
+| A5 | Closed timeline rows: two-line title from the label or the stored food names (never shortened or rewritten), then time, ingredient count or feed detail, percent eaten, allergens, Estimated. | A | Done | `pages/TodayPage.tsx` | flows 24d |
+| B1 | Open rows show every ingredient with amount and calories, what was consumed, the unrounded total, allergens, notes, estimate status, with Edit, Repeat, Save meal and Delete (still confirmed). | B | Done | `pages/TodayPage.tsx` | flows 24f |
+| B2 | Repeat opens `/log/meal?repeat=<id>` as an unsaved draft with the same lines, foods and typed calories. Consumption is reset for the person to choose. Calories use the foods as they are now, and the draft says so. Nothing is written until Log. | B | Done for meals. Bottles and nursing have no Repeat (their Quick log shortcut already repeats the last bottle). | `pages/LogMealPage.tsx` | flows 24f |
+| B3 | Multi-ingredient builder: Recent, Favourites, All foods, search, + to pick, - and + with unit steps (0.5 spoon, 5 g, 10 ml), tap the amount for unit, quick amounts and the one-time spoon weight. Last logged amount and unit are remembered from the last 14 days. One "Add N ingredients" confirm; the meal behind is untouched until then. | B | Done. External lookup stays on the Foods tab, not inside the builder. | `pages/LogMealPage.tsx`, `components/ui.tsx` | flows 13h, 24e, 27 |
+| B4 | "Mixed bowl" renamed "Solid meal". Ingredient list above the add button. Empty footer says "Add ingredients to continue". | B | Done | `pages/LogMealPage.tsx`, `components/QuickLog.tsx` | flows 13h, 25 |
+| B5 | "By fraction" and "By amount". Prepared amount, consumed amount, one unit for both, quick amounts, live percentage and amount not eaten. Over-prepared, negative and invalid amounts are rejected (existing engine rule). | B | Done, with one deliberate difference, below. | `pages/LogMealPage.tsx` | shared engine test, flows 03b, 25 |
+| C1 | Logging forms hide the main menu and keep one sticky save bar with safe-area padding. | C | Done | `components/Layout.tsx`, `components/ui.tsx` | flows 25 |
+| C2 | Quick log: six tiles, Recent with "View all saved meals", weight or length on its own row. | C | Done | `components/QuickLog.tsx` | flows 25 |
+| C3 | Keyboard: the builder is a full-height sheet sized to the visible viewport with its own scrolling list and a fixed footer; amount and unit boxes share a height; decimal keyboards. | C | Done in simulation. Needs a real iPhone check. | `components/ui.tsx`, `pages/LogMealPage.tsx` | flows 27 |
+| C4 | Rounding: "How calculated" and the open timeline row show the unrounded total and explain that lines are rounded only for display. 30 + 22 shown beside 53 is rounding, not a second calculation. | C | Done | `pages/LogMealPage.tsx`, `pages/TodayPage.tsx` | |
+| C5 | Modilac Rice allergens. The stored food has Soy and Corn, not reviewed (read-only check of the live record). "Dairy" on the meal row was added by a word guess on the name ("formula"). Fixed: a line that is one of the foods by name uses that food's tags only. Past meals are not changed. | C | Done. Whether the product is free of milk must be confirmed against the tin. | `pages/LogMealPage.tsx` | flows 24g |
+| C6 | Breakdown is by ingredient: formula mixed into a bowl counts under Formula. Now labelled on the card. | C | Done | `pages/TodayPage.tsx` | |
+| D1 | Prepared batches | D | Deferred. Needs a new collection and allocation rules; not started. | | |
+| D2 | Daily feeding summary in Insights | D | Deferred. | | |
+
+Deliberate differences from the brief:
+
+- Prepared amount. The brief says to use a measured final yield and not the sum of the raw ingredients. The family asked on 9 December for the ingredient total to be the default, because they do not measure the finished food. The prepared amount box is therefore filled in from the ingredients, labelled as such, and replaced by whatever is typed. A typed value smaller than the ingredients is questioned, not blocked.
+- Requiring a deliberate portion choice for a new meal was considered and not done. New meals still start on "All".
+
+Results: shared 95/95, browser flows 232/232, layout audit at 320, 375, 390 and 430 wide with 0 small targets, 0 contrast failures and 0 overflow. Backend typecheck passes. Backend API tests were not run (no MongoDB in this environment). Not measured: scroll depth and tap counts before and after. Not checked: 200% text, rotation, reduced motion beyond the existing CSS.
+
+Screenshots: `ux-redesign/v2/` in the project files (simulated 390 x 844, sample data).
+
+Rollback: `git revert` of the V2 commits. There is no data change to undo.

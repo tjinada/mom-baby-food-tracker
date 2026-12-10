@@ -97,6 +97,25 @@ describe('bottle and bowl (audit 03)', () => {
     expect(r.entry.groups![0].fraction).toBeCloseTo(0.375, 6);
     expect(r.entry.totalKcal).toBeCloseTo(53.4 * 0.375, 5);
   });
+  it('V2 acceptance: 1.5 of a measured 4 tbsp scales a 76 kcal bowl to 28.5 kcal, and a full bottle beside it is unchanged', () => {
+    const r = computeEntry(
+      meal({
+        items: [
+          { foodName: 'Bowl', qty: 1, unit: 'serving', kcal: 76, manualKcal: true },
+          { foodName: 'Bottle', qty: 1, unit: 'serving', kcal: 80, manualKcal: true, group: 1 },
+        ],
+        groups: [
+          { kind: 'bowl', fraction: 1, prepared: { qty: 4, unit: 'tbsp' }, eaten: { qty: 1.5, unit: 'tbsp' } },
+          { kind: 'separate', fraction: 1 },
+        ],
+      }),
+      foods
+    );
+    expect(r.problems).toEqual([]);
+    expect(r.entry.groups?.[0].fraction).toBe(0.375);
+    expect(r.entry.totalKcal).toBeCloseTo(28.5 + 80, 6);
+  });
+
   it('rejects eating more than was prepared instead of clamping', () => {
     const r = computeEntry(meal({ items: [items[1]], groups: [{ kind: 'bowl', fraction: 1, prepared: { qty: 4, unit: 'tbsp' }, eaten: { qty: 6, unit: 'tbsp' } }] }), foods);
     expect(r.problems[0].code).toBe('eaten_over_prepared');

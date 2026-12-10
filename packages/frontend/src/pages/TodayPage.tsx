@@ -265,7 +265,7 @@ function IntakeCard({ totals, target, isToday, logged }: { totals: DayTotals; ta
             </>
           ) : (
             <>
-              <p className="num text-[26px] font-bold leading-tight">{partial ? `At least ${kcal(totals.kcal)} kcal` : pct !== undefined ? `${pct}%` : `${kcal(totals.kcal)} kcal`}</p>
+              <p className="num text-[22px] font-bold leading-tight">{partial ? `At least ${kcal(totals.kcal)} kcal` : pct !== undefined ? `${pct}%` : `${kcal(totals.kcal)} kcal`}</p>
               {target !== undefined && (
                 <p className="num text-[15px] font-semibold">
                   {totals.kcal >= target ? 'Set target reached' : partial ? 'Total not known, so not compared with the target' : isToday ? `${kcal(target - totals.kcal)} kcal to target` : `of the ${kcal(target)} kcal target`}

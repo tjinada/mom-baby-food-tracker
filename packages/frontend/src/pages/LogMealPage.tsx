@@ -259,7 +259,11 @@ export function LogMealPage() {
     return resolveLines(parsed, foods, indexPins, { formulaSpoons }).map((l, index) => {
       const m = manual[l.raw];
       // What the food is tagged with, plus anything the typed words give away ("tofu stir fry with soy sauce")
-      const inferred = [...new Set([...(l.food ? l.allergens : []), ...guessAllergens(l.foodText)])] as Allergen[];
+      // When the line is simply one of the foods by name, that food's own tags are the record: a word in its name
+      // ("formula" suggests dairy) must not add a tag the product does not have
+      const own = l.food ? foods.find((f) => f._id === l.food!._id) : undefined;
+      const isNamedFood = !!own && [own.name, ...own.aliases].some((n) => matchScore(l.foodText, n) >= 0.99);
+      const inferred = [...new Set([...(l.food ? l.allergens : []), ...(isNamedFood ? [] : guessAllergens(l.foodText))])] as Allergen[];
       const o = overrides[l.raw];
       return {
         ...l,
@@ -734,21 +738,22 @@ export function LogMealPage() {
                 </div>
               ) : (
                 <>
-                  <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
+                  <div className="grid grid-cols-2 items-end gap-2">
                     <Field label="Prepared amount">
                       <input className="input num h-12" inputMode="decimal" value={prepText} onChange={(e) => { touch(); setPrepQtyRaw(e.target.value); setPrepTouched(true); }} placeholder="8" />
                     </Field>
                     <Field label="Consumed amount">
                       <input className="input num h-12" inputMode="decimal" value={eatenQty} aria-invalid={!!groupProblem(0) || undefined} onChange={(e) => { touch(); setEatenQty(e.target.value); }} placeholder="4" />
                     </Field>
-                    <Field label="Unit">
-                      <select className="input h-12 w-[5.25rem] px-2" value={amountUnit} onChange={(e) => { touch(); setAmountUnit(e.target.value as Unit); }}>
-                        {AMOUNT_UNITS.map((u) => (
-                          <option key={u} value={u}>{unitLabel(u)}</option>
-                        ))}
-                      </select>
-                    </Field>
                   </div>
+                  <label className="flex items-center gap-2 text-sm text-slate-700">
+                    Both measured in
+                    <select aria-label="Unit" className="input h-12 w-[6rem] px-2" value={amountUnit} onChange={(e) => { touch(); setAmountUnit(e.target.value as Unit); }}>
+                      {AMOUNT_UNITS.map((u) => (
+                        <option key={u} value={u}>{unitLabel(u)}</option>
+                      ))}
+                    </select>
+                  </label>
                   <div role="group" aria-label="Quick consumed amounts" className="flex flex-wrap gap-1.5">
                     {[0.5, 1, 1.5, 2, 3].filter((q) => prep === undefined || q <= prep).map((q) => (
                       <button key={q} type="button" aria-pressed={eatenAmt === q} className={cn('num min-h-[44px] min-w-[44px] rounded-xl px-3 text-sm font-semibold ring-1', eatenAmt === q ? 'bg-primary-600 text-white ring-primary-600' : 'bg-elevated ring-slate-300')} onClick={() => { touch(); setEatenQty(String(q)); }}>
@@ -756,7 +761,7 @@ export function LogMealPage() {
                       </button>
                     ))}
                     {prep !== undefined && (
-                      <button type="button" aria-pressed={eatenAmt === prep} className={cn('min-h-[44px] rounded-xl px-3 text-sm font-semibold ring-1', eatenAmt === prep ? 'bg-primary-600 text-white ring-primary-600' : 'bg-elevated ring-slate-300')} onClick={() => { touch(); setEatenQty(String(prep)); }}>
+                      <button type="button" aria-pressed={eatenAmt === prep} className={cn('min-h-[44px] min-w-[44px] rounded-xl px-3 text-sm font-semibold ring-1', eatenAmt === prep ? 'bg-primary-600 text-white ring-primary-600' : 'bg-elevated ring-slate-300')} onClick={() => { touch(); setEatenQty(String(prep)); }}>
                         All
                       </button>
                     )}
