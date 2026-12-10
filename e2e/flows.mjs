@@ -445,6 +445,32 @@ await step('26 bottle is one choice, breast milk or formula inside', async () =>
   check('26 nursing is its own screen', await p.getByRole('heading', { name: 'Log nursing' }).count() === 1 && await p.getByRole('radiogroup', { name: 'What is in the bottle' }).count() === 0);
 });
 
+await step('27 panels stay above the on-screen keyboard', async () => {
+  // A headless browser has no on-screen keyboard. This shrinks the visible area the way an iPhone keyboard does
+  // (the app reads it from the visual viewport) and checks that panels fit inside what is left.
+  await fresh(); await p.setViewportSize({ width: 390, height: 844 }); await p.goto(B + '/log/meal'); await w(700);
+  const kb = async (on) => p.evaluate((on) => { const r = document.documentElement; r.style.setProperty('--vvh', on ? '420px' : `${innerHeight}px`); r.style.setProperty('--vvt', '0px'); r.toggleAttribute('data-keyboard', on); }, on);
+  const fits = async (loc) => { const b = await loc.boundingBox(); return !!b && b.y >= 0 && b.y + b.height <= 421; };
+  await p.getByRole('button', { name: 'Add an ingredient', exact: true }).click(); await w(400);
+  const panel = p.locator('[data-sheet-panel]').last();
+  const search = p.getByPlaceholder('Search your foods').last();
+  check('27 without a keyboard the panel sits at the bottom of the screen', Math.round((await panel.boundingBox()).y + (await panel.boundingBox()).height) === 844);
+  await kb(true); await search.fill('bana'); await w(400);
+  check('27 with the keyboard up the whole panel is in the visible part', await fits(panel), JSON.stringify(await panel.boundingBox()));
+  check('27 the search box and the first result can be seen', await fits(search) && await fits(p.getByRole('dialog').getByRole('button', { name: /Banana puree/ }).first()), JSON.stringify(await search.boundingBox()));
+  await p.getByRole('dialog').getByRole('button', { name: /Banana puree/ }).first().click(); await w(400);
+  check('27 the amount box and Add to meal can be seen', await fits(p.getByRole('dialog').getByLabel('Amount', { exact: true })) && await fits(p.getByRole('dialog').getByRole('button', { name: 'Add to meal' })));
+  await p.getByRole('dialog').getByRole('button', { name: 'Add to meal' }).click(); await w(600);
+  await p.getByRole('button', { name: /Banana puree/ }).first().click(); await w(500);
+  check('27 the ingredient panel fits and scrolls inside itself', await fits(p.locator('[data-sheet-panel]').last()) && await p.locator('[data-sheet-panel]').last().evaluate(el => el.scrollHeight > el.clientHeight));
+  await p.keyboard.press('Escape'); await kb(false); await w(300);
+  await p.goto(B + '/foods'); await w(600); await kb(true);
+  await p.getByRole('button', { name: /Add food/ }).click(); await w(500);
+  const form = p.locator('[data-sheet-panel]').last();
+  check('27 the add food form fits above the keyboard', await fits(form) && await fits(p.getByRole('dialog').locator('input.input').first()), JSON.stringify(await form.boundingBox()));
+  await p.keyboard.press('Escape'); await kb(false);
+});
+
 await step('14 camera unavailable', async () => {
   await p.goto(B + '/foods'); await w(600); await p.getByRole('button', { name: 'Scan a package' }).click(); await w(500);
   check('14 camera does not start by itself', await p.getByRole('button', { name: 'Scan with the camera' }).count() === 1);

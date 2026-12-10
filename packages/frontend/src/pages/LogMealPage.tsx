@@ -950,7 +950,7 @@ function LineSheet({
             <Search className="absolute left-3 top-3.5 h-5 w-5 text-slate-400" aria-hidden />
             <input data-autofocus className="input pl-10" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your foods" />
           </label>
-          <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-2xl ring-1 ring-slate-200">
+          <ul className="max-h-[max(9rem,min(16rem,calc(var(--vvh,100dvh)-12rem)))] divide-y divide-slate-100 overflow-y-auto rounded-2xl ring-1 ring-slate-200">
             {results.map((f) => (
               <li key={f._id}>
                 <button type="button" onClick={() => onPin(line, f, remember)} className="flex min-h-[48px] w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-slate-100">
@@ -1110,7 +1110,7 @@ function AddIngredientSheet({ open, foods, onClose, onAdd }: { open: boolean; fo
             <Search className="absolute left-3 top-3.5 h-5 w-5 text-slate-400" aria-hidden />
             <input data-autofocus className="input pl-10" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your foods" />
           </label>
-          <ul className="max-h-[50dvh] divide-y divide-slate-100 overflow-y-auto rounded-2xl ring-1 ring-slate-200">
+          <ul className="max-h-[max(9rem,min(50dvh,calc(var(--vvh,100dvh)-12rem)))] divide-y divide-slate-100 overflow-y-auto rounded-2xl ring-1 ring-slate-200">
             {results.map((f) => (
               <li key={f._id}>
                 <button type="button" onClick={() => pick(f)} className="flex min-h-[48px] w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-slate-100">

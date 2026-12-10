@@ -103,8 +103,8 @@ export function DialogHost() {
   if (!req) return null;
   const canConfirm = !req.input || value.trim().length > 0;
   return createPortal(
-    <div ref={boxRef} className="fixed inset-0 z-[70] flex items-center justify-center px-6" role="alertdialog" aria-modal="true" aria-label={req.title}>
-      <div aria-hidden className="fade-in absolute inset-0 bg-black/60" onClick={() => close(null)} />
+    <div ref={boxRef} style={{ top: 'var(--vvt, 0px)', height: 'var(--vvh, 100dvh)' }} className="fixed inset-x-0 z-[70] flex items-center justify-center px-6" role="alertdialog" aria-modal="true" aria-label={req.title}>
+      <div aria-hidden className="fade-in fixed inset-0 bg-black/60" onClick={() => close(null)} />
       <form
         className="sheet-in relative w-full max-w-sm rounded-3xl bg-surface p-5 shadow-xl ring-1 ring-slate-200"
         onSubmit={(e) => {

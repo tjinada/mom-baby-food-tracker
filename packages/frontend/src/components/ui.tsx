@@ -53,9 +53,17 @@ export function Sheet({ open, onClose, title, subtitle, children }: { open: bool
   useModal(open, ref, onClose);
   if (!open) return null;
   return createPortal(
-    <div ref={ref} className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-      <div aria-hidden className="fade-in absolute inset-0 bg-black/60" onClick={onClose} />
-      <div className="sheet-in relative max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl bg-surface px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-2 ring-1 ring-slate-200 sm:rounded-3xl">
+    <div
+      ref={ref}
+      className="fixed inset-x-0 z-50 flex items-end justify-center sm:items-center"
+      // Sized to the visible part of the screen, so the panel sits on top of the on-screen keyboard instead of behind it
+      style={{ top: 'var(--vvt, 0px)', height: 'var(--vvh, 100dvh)' }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+    >
+      <div aria-hidden className="fade-in fixed inset-0 bg-black/60" onClick={onClose} />
+      <div data-sheet-panel className="sheet-in relative max-h-[min(92dvh,var(--vvh,100dvh))] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl bg-surface px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-2 ring-1 ring-slate-200 sm:rounded-3xl">
         <div aria-hidden className="mx-auto mb-1 h-1 w-10 rounded-full bg-slate-300 sm:hidden" />
         <div className="sticky top-0 z-10 -mx-5 mb-2 flex items-start justify-between gap-2 bg-surface px-5 pt-1">
           <div className="min-w-0 py-2">
