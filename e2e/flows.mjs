@@ -731,6 +731,70 @@ await step('24 visit summary', async () => {
   await p.emulateMedia({ media: 'screen' });
 });
 
+await step('28 prepared batch: nothing counted until a portion is logged', async () => {
+  await fresh(); await api('PUT', '/settings', { formulaSpoons: 'prepared' });
+  await p.goto(B + '/'); await w(600);
+  await p.getByRole('navigation').getByRole('button', { name: /Log/ }).click(); await w(400);
+  check('28 the quick log sheet links to prepared batches', await p.getByRole('dialog').getByRole('button', { name: 'Prepared batches' }).count() === 1);
+  await p.getByRole('dialog').getByRole('button', { name: 'Prepared batches' }).click(); await w(600);
+  check('28 an empty batches screen explains itself', await has('No prepared batches yet') && await has('Nothing is counted until you log a portion'));
+  await p.goto(B + '/log/meal?who=baby'); await w(500);
+  await fillMeal('1 tbsp rice cereal\n4 tbsp prepared formula\n1 tbsp almond butter\n1 tbsp water\n1 tbsp banana puree'); await w(900);
+  const whole = Number(/Whole bowl: (\d+) kcal/.exec(await body())?.[1]);
+  await p.getByRole('button', { name: 'Save as a prepared batch' }).click(); await w(400);
+  await p.getByRole('alertdialog').locator('input').fill('Cereal batch'); await p.getByRole('alertdialog').getByRole('button', { name: 'Save batch' }).click(); await w(900);
+  let d = await dump();
+  check('28 saving a batch logs no entry and no calories', d.entries.length === 0 && d.batches.length === 1 && d.batches[0].yield.qty === 8 && Math.abs(d.batches[0].wholeKcal - whole) <= 1, JSON.stringify({ e: d.entries.length, b: d.batches.map(b => [b.yield, b.wholeKcal]), whole }));
+  check('28 lands on the batches screen with prepared, logged and remaining', new URL(p.url()).pathname === '/batches' && await has('Cereal batch') && /Prepared 8 tbsp/.test(await body()) && /Logged 0 tbsp/.test(await body()) && /Remaining\* 8 tbsp/.test(await body()), (await body()).slice(0, 400));
+  check('28 remaining is called bookkeeping, not food safety', await has('It is not a food-safety indicator'));
+  await p.getByRole('button', { name: 'Log a portion' }).click(); await w(400);
+  await p.getByLabel(/Amount eaten/).fill('9'); await w(300);
+  check('28 more than is left cannot be logged', await has('Only 8 tbsp is left in this batch.') && await p.getByRole('button', { name: 'Log this portion' }).isDisabled());
+  await p.getByLabel(/Amount eaten/).fill('2'); await w(300);
+  const preview = Number(/This portion counts ([\d.]+) kcal/.exec(await body())?.[1]);
+  check('28 the calories of the portion are shown before saving', Math.abs(preview - d.batches[0].wholeKcal / 4) < 0.1, String(preview));
+  await p.getByRole('button', { name: 'Log this portion' }).click(); await w(900);
+  d = await dump();
+  const e = d.entries[0];
+  check('28 the portion is one ordinary entry with a quarter of the batch', d.entries.length === 1 && e.batchId === d.batches[0]._id && e.label === 'Cereal batch' && Math.abs(e.totalKcal - d.batches[0].wholeKcal / 4) < 0.01 && e.items.length === 5, JSON.stringify({ n: d.entries.length, k: e?.totalKcal, w: d.batches[0].wholeKcal }));
+  check('28 the balance moves: 2 logged, 6 remaining', /Logged 2 tbsp/.test(await body()) && /Remaining\* 6 tbsp/.test(await body()) && await has('Portions logged'));
+  const r = await fetch(B + '/api/batches/' + d.batches[0]._id + '/portions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ qty: 7, time: new Date().toISOString() }) });
+  check('28 the server also refuses more than is left', r.status === 400 && (await dump()).entries.length === 1, String(r.status));
+  const again = { qty: 1, time: new Date().toISOString(), clientId: 'batch-portion-test-1' };
+  await api('POST', '/batches/' + d.batches[0]._id + '/portions', again); await api('POST', '/batches/' + d.batches[0]._id + '/portions', again);
+  check('28 a repeated send is not counted twice', (await dump()).entries.length === 2);
+  await p.reload(); await w(700);
+  await p.getByRole('button', { name: 'Thrown away' }).click(); await w(400);
+  await p.getByLabel(/Amount not eaten/).fill('1'); await p.getByRole('button', { name: 'Record as thrown away' }).click(); await w(800);
+  d = await dump();
+  check('28 thrown away food lowers the balance and counts no calories', /Remaining\* 4 tbsp/.test(await body()) && await has('1 tbsp recorded as thrown away') && d.entries.length === 2, (await body()).slice(0, 300));
+  await p.goto(B + '/'); await w(900);
+  const today = await body();
+  const sum = d.entries.reduce((a, x) => a + x.totalKcal, 0);
+  check('28 Today counts only the portions, each as its own row', (today.match(/Cereal batch/g) ?? []).length >= 2 && today.includes(`${Math.round(sum)}`), today.slice(0, 300) + ' sum ' + sum);
+  // Editing a portion cannot take more than the batch has
+  const put = await fetch(B + '/api/entries/' + e._id, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ who: 'baby', kind: 'meal', time: e.time, label: e.label, items: e.items.map(i => ({ raw: i.raw, foodId: i.foodId, foodName: i.foodName, qty: i.qty, unit: i.unit, allergens: i.allergens })), groups: [{ kind: 'bowl', fraction: 1 }], acknowledgeUnknown: true }) });
+  check('28 an edited portion cannot exceed what the batch has', put.status === 400, String(put.status));
+  await p.goto(B + '/batches'); await w(600);
+  await p.getByRole('button', { name: 'Remove batch Cereal batch' }).click(); await w(300);
+  check('28 removing a batch says the logged portions stay', await has('already logged from it stay in the timeline'));
+  await p.getByRole('alertdialog').getByRole('button', { name: 'Remove batch' }).click(); await w(700);
+  d = await dump();
+  check('28 the batch is gone and its portions are kept', d.batches.length === 0 && d.entries.length === 2);
+});
+
+await step('29 insights daily feeding summary', async () => {
+  await seed(); await p.goto(B + '/insights'); await w(1000);
+  const card = p.getByRole('region', { name: 'Daily summary' });
+  let t = (await card.innerText()).replace(/\s+/g, ' ');
+  check('29 the summary lists milk, formula, bottles, solids, nursing and reactions', ['Expressed milk', 'Prepared formula', 'Bottles', 'Solid meals', 'Direct nursing', 'Reactions'].every(x => t.includes(x)), t.slice(0, 400));
+  check('29 nursing is shown as time, never as intake', /12 min/.test(t) && /intake not measured/.test(t), t);
+  await card.getByRole('button', { name: 'Previous day' }).click(); await w(400);
+  const t2 = (await card.innerText()).replace(/\s+/g, ' ');
+  check('29 the previous day can be opened', t2 !== t && /Bottles/.test(t2), t2.slice(0, 200));
+  check('29 no reactions is worded as none logged, not as proof', /None logged/.test(t) || /None logged/.test(t2) || /Reactions \d/.test(t2), t2);
+});
+
 await step('settings target toggle', async () => {
   await fresh(); await p.goto(B + '/settings'); await w(700);
   await p.getByRole('switch', { name: 'Show progress against a target' }).uncheck(); await p.getByRole('button', { name: 'Save changes' }).click(); await w(800);

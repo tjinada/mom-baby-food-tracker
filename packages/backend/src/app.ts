@@ -19,6 +19,7 @@ import foodsRoutes from './modules/foods/foods.routes.js';
 import xaiRoutes from './modules/xai/xai.routes.js';
 import mealsRoutes from './modules/meals/meals.routes.js';
 import entriesRoutes from './modules/entries/entries.routes.js';
+import batchesRoutes from './modules/batches/batches.routes.js';
 import reactionsRoutes from './modules/reactions/reactions.routes.js';
 import growthRoutes from './modules/growth/growth.routes.js';
 import summaryRoutes from './modules/summary/summary.routes.js';
@@ -49,6 +50,7 @@ export function createApp(): Express {
   app.use('/api/xai', xaiRoutes);
   app.use('/api/meals', mealsRoutes);
   app.use('/api/entries', entriesRoutes);
+  app.use('/api/batches', batchesRoutes);
   app.use('/api/reactions', reactionsRoutes);
   app.use('/api/growth', growthRoutes);
   app.use('/api/summary', summaryRoutes);

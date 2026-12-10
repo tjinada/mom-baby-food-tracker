@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ChevronRight, FileText, LineChart, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, FileText, LineChart, Plus, Trash2 } from 'lucide-react';
 import { REACTION_LABELS, REACTION_TYPES, SEVERITY_LABELS, rangeStats, weightChanges, type RangeDay, type Reaction, type ReactionType } from '@mbft/shared';
 import { apiClient, getErrorMessage } from '@/api/client';
 import { keys, useGrowth, useRange, useReactions, useSettings } from '@/api/hooks';
@@ -136,6 +136,8 @@ function Nutrition({ days, onTab }: { days: number; onTab: (t: Tab) => void }) {
         {stats.estimatedDays > 0 && <p className="hint">Breast milk and starter-food values are typical estimates, not measurements of your own milk or products.</p>}
       </section>
 
+      <DaySummaryCard days={data.days} />
+
       <section className="card p-4">
         <h2 className="section-title">Feeding</h2>
         <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-3">
@@ -150,6 +152,45 @@ function Nutrition({ days, onTab }: { days: number; onTab: (t: Tab) => void }) {
 
       <Explore onTab={onTab} />
     </>
+  );
+}
+
+/** One day's recorded feeding at a glance. Counts and measured amounts only: nothing is worked out for nursing. */
+function DaySummaryCard({ days }: { days: RangeDay[] }) {
+  const lastLogged = [...days].reverse().find((d) => d.status !== 'none' || d.reactions > 0) ?? days[days.length - 1];
+  const [date, setDate] = useState(lastLogged?.date);
+  const at = Math.max(0, days.findIndex((d) => d.date === date));
+  const d = days[at] ?? lastLogged;
+  if (!d) return null;
+  const nothing = d.status === 'none';
+  return (
+    <section className="card p-4" aria-label="Daily summary">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="section-title">Daily summary</h2>
+          <p className="text-[13px] text-slate-600">{formatDate(d.date, { weekday: 'long', month: 'short', day: 'numeric' })}</p>
+        </div>
+        <div className="flex shrink-0 items-center">
+          <button type="button" aria-label="Previous day" className="icon-btn disabled:text-slate-300" disabled={at <= 0} onClick={() => setDate(days[at - 1].date)}>
+            <ChevronLeft className="h-6 w-6" />
+          </button>
+          <button type="button" aria-label="Next day" className="icon-btn disabled:text-slate-300" disabled={at >= days.length - 1} onClick={() => setDate(days[at + 1].date)}>
+            <ChevronRight className="h-6 w-6" />
+          </button>
+        </div>
+      </div>
+      <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-3">
+        <Metric label="Expressed milk" value={d.milkMl > 0 ? `${Math.round(d.milkMl)} ml` : 'None logged'} note={d.milkMl > 0 ? 'recorded as drunk' : undefined} />
+        <Metric label="Prepared formula" value={d.formulaMl > 0 ? `${Math.round(d.formulaMl)} ml` : 'None logged'} note={d.formulaMl > 0 ? 'bottles and bowls together' : undefined} />
+        <Metric label="Bottles" value={nothing ? 'None logged' : String(d.bottles)} />
+        <Metric label="Solid meals" value={d.solidMeals > 0 ? `${d.solidMeals} meal${d.solidMeals === 1 ? '' : 's'}` : 'None logged'} note={d.solidMeals > 0 ? `${d.estimated ? 'about ' : ''}${kcal(d.solidKcal)} kcal from solids${d.status === 'partial' ? ', some unknown' : ''}` : undefined} />
+        <Metric label="Direct nursing" value={d.nursingSessions > 0 ? (d.nursingMinutes > 0 ? `${num(d.nursingMinutes)} min` : `${d.nursingSessions} session${d.nursingSessions === 1 ? '' : 's'}`) : 'None logged'} note={d.nursingSessions > 0 ? `${d.nursingSessions} session${d.nursingSessions === 1 ? '' : 's'}, intake not measured` : undefined} />
+        <Metric label="Reactions" value={d.reactions > 0 ? `${d.reactions} logged` : 'None logged'} note={d.reactions > 0 ? undefined : 'not proof there were none'} />
+      </dl>
+      <p className="hint mt-3">
+        {nothing ? 'Nothing was logged on this day. That is a gap in the record, not a day without feeds.' : 'Recorded amounts only. Estimated values, unknown calories and nursing at the breast stay separate, and nothing is filled in for them.'}
+      </p>
+    </section>
   );
 }
 

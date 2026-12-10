@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, Baby, Bookmark, ChevronRight, Milk, Scale, Soup, Utensils, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Baby, Bookmark, ChevronRight, Milk, CookingPot, Scale, Soup, Utensils, type LucideIcon } from 'lucide-react';
 import { entryFeedKind } from '@mbft/shared';
 import { useRecentEntries, useSavedMeals } from '@/api/hooks';
 import { dateQuery, useSelectedDate } from '@/lib/appState';
@@ -109,6 +109,11 @@ export function QuickLogSheet({ open, onClose }: { open: boolean; onClose: () =>
         <button type="button" onClick={() => go('/insights?tab=growth&add=1')} className="flex min-h-[52px] items-center gap-3 border-t border-slate-200 pt-1 text-left text-[15px] font-medium">
           <Scale className="h-5 w-5 shrink-0 text-milk" aria-hidden />
           <span className="flex-1">Log weight or length</span>
+          <ChevronRight className="h-5 w-5 shrink-0 text-slate-500" aria-hidden />
+        </button>
+        <button type="button" onClick={() => go('/batches')} className="flex min-h-[52px] items-center gap-3 border-t border-slate-200 pt-1 text-left text-[15px] font-medium">
+          <CookingPot className="h-5 w-5 shrink-0 text-milk" aria-hidden />
+          <span className="flex-1">Prepared batches</span>
           <ChevronRight className="h-5 w-5 shrink-0 text-slate-500" aria-hidden />
         </button>
       </div>

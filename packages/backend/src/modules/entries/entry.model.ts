@@ -71,6 +71,8 @@ const EntrySchema = new Schema(
     notes: { type: String },
     // Sent by the phone with each new entry so a retried save is stored once
     clientId: { type: String },
+    // A portion taken from a prepared batch
+    batchId: { type: String, index: true, sparse: true },
   },
   { versionKey: false, timestamps: true }
 );

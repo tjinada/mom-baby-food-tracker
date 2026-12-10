@@ -14,6 +14,7 @@ export const keys = {
   reactions: ['reactions'] as const,
   entry: (id: string) => ['entry', id] as const,
   growth: ['growth'] as const,
+  batches: ['batches'] as const,
 };
 
 export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: () => apiGet<Settings>('/settings') });

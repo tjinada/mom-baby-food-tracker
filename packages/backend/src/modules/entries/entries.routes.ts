@@ -1,8 +1,10 @@
 import { Router, type Router as RouterType } from 'express';
 import { z } from 'zod';
-import { ALLERGENS, UNITS, type Entry } from '@mbft/shared';
-import { asyncHandler, NotFoundError, validateBody } from '../../middleware/index.js';
+import { ALLERGENS, UNITS, batchBalance, portionQty, type Entry } from '@mbft/shared';
+import { asyncHandler, BadRequestError, NotFoundError, validateBody } from '../../middleware/index.js';
 import { sendCreated, sendNoContent, sendSuccess } from '../../utils/response.js';
+import { BatchModel } from '../batches/batch.model.js';
+import { withPortions, type Lean } from '../batches/batches.routes.js';
 import { EntryModel } from './entry.model.js';
 import { computeEntry, type EntryBody } from './entries.service.js';
 
@@ -106,7 +108,20 @@ router.put(
     if (!previous) throw NotFoundError('Entry not found');
     const computed = await computeEntry({ ...(req.body as EntryBody), clientId: previous.clientId }, previous);
     const createdAt = (previous as unknown as { createdAt?: Date }).createdAt;
-    const entry = await EntryModel.findOneAndReplace({ _id: req.params.id }, createdAt ? { ...computed, createdAt } : computed, { new: true, runValidators: true }).lean();
+    // An edited portion cannot take more than its batch has left
+    if (previous.batchId) {
+      const found = (await BatchModel.findById(previous.batchId).lean()) as unknown as Lean | null;
+      if (found) {
+        const batch = (await withPortions([found]))[0];
+        const mine = (batch.portions ?? []).find((p) => p.entryId === String(previous._id))?.qty ?? 0;
+        const room = batchBalance(batch).remaining + mine;
+        const wanted = portionQty(computed as unknown as Entry, batch.yield);
+        if (wanted > room + 1e-9) throw BadRequestError(`Only ${room} ${batch.yield.unit} of the batch “${batch.name}” is available for this portion.`);
+      }
+    }
+    // A portion of a prepared batch stays linked to its batch when it is edited
+    const keep = { ...computed, ...(previous.batchId ? { batchId: previous.batchId } : {}) };
+    const entry = await EntryModel.findOneAndReplace({ _id: req.params.id }, createdAt ? { ...keep, createdAt } : keep, { new: true, runValidators: true }).lean();
     if (!entry) throw NotFoundError('Entry not found');
     sendSuccess(res, entry);
   })

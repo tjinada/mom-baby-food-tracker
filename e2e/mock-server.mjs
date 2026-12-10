@@ -16,10 +16,10 @@ const bad = (res, message, code = 400) => res.status(code).json({ status: 'error
 let proxy502 = 0; app.post('/api/_proxy502', (q, r) => { proxy502 = q.body.count ?? 1; ok(r, {}); });
 app.use('/api', (q, r, next) => { if (q.method !== 'GET' && proxy502 > 0 && !q.path.startsWith('/_')) { proxy502--; return r.status(502).type('html').send('<html><body>502 Bad Gateway</body></html>'); } next(); });
 app.use('/api', (q, r, next) => { if (q.method !== 'GET' && failNext > 0 && !q.path.startsWith('/_')) { failNext--; return bad(r, 'Test failure: the server could not save this', 500); } delayMs ? setTimeout(next, delayMs) : next(); });
-app.post('/api/_reset', (q, r) => { foods.splice(0, foods.length, ...JSON.parse(pristine)); saved = []; entries = []; reactions = []; growth = []; ok(r, {}); });
+app.post('/api/_reset', (q, r) => { foods.splice(0, foods.length, ...JSON.parse(pristine)); saved = []; entries = []; reactions = []; growth = []; batches = []; ok(r, {}); });
 app.post('/api/_fail', (q, r) => { failNext = q.body.count ?? 1; ok(r, {}); });
 app.post('/api/_delay', (q, r) => { delayMs = q.body.ms ?? 0; ok(r, {}); });
-app.get('/api/_dump', (q, r) => ok(r, { entries, reactions, saved, growth, foods, labelImages }));
+app.get('/api/_dump', (q, r) => ok(r, { entries, reactions, saved, growth, foods, labelImages, batches }));
 app.get('/api/settings', (q, r) => ok(r, settings));
 app.put('/api/settings', (q, r) => { Object.assign(settings, q.body); ok(r, settings); });
 let xs = { apiKey: false, signedIn: false, pending: null, error: null }; let polls = 0;
@@ -47,7 +47,25 @@ function compute(body, previous) { const { entry, problems } = S.computeEntry(bo
 app.post('/api/entries', (q, r) => { try { if (q.body.clientId) { const ex = entries.find(e => e.clientId === q.body.clientId); if (ex) return ok(r, ex); } const e = { ...compute(q.body), _id: nid() }; entries.push(e); ok(r, e, 201); } catch (e) { bad(r, e.message, e.status ?? 500); } });
 app.get('/api/entries', (q, r) => { const to = q.query.to ? new Date(q.query.to) : new Date(); const from = q.query.from ? new Date(q.query.from) : new Date(to - 7 * 864e5); ok(r, entries.filter(e => new Date(e.time) >= from && new Date(e.time) < to && (!q.query.who || e.who === q.query.who)).sort((a, b) => new Date(b.time) - new Date(a.time))); });
 app.get('/api/entries/:id', (q, r) => { const e = entries.find(e => e._id === q.params.id); e ? ok(r, e) : bad(r, 'Entry not found', 404); });
-app.put('/api/entries/:id', (q, r) => { try { const i = entries.findIndex(e => e._id === q.params.id); entries[i] = { ...compute({ ...q.body, clientId: entries[i].clientId }, entries[i]), _id: q.params.id }; ok(r, entries[i]); } catch (e) { bad(r, e.message, e.status ?? 500); } });
+app.put('/api/entries/:id', (q, r) => { try { const i = entries.findIndex(e => e._id === q.params.id); const prev = entries[i]; const next = { ...compute({ ...q.body, clientId: prev.clientId }, prev), _id: q.params.id, ...(prev.batchId ? { batchId: prev.batchId } : {}) };
+  const b = prev.batchId && batches.find(b => b._id === prev.batchId);
+  if (b) { const full = withPortions(b); const room = S.batchBalance(full).remaining + S.portionQty(prev, b.yield); if (S.portionQty(next, b.yield) > room + 1e-9) return bad(r, `Only ${room} ${b.yield.unit} of the batch “${b.name}” is available for this portion.`, 400); }
+  entries[i] = next; ok(r, entries[i]); } catch (e) { bad(r, e.message, e.status ?? 500); } });
+// Prepared batches: same rules as the backend module
+let batches = [];
+const withPortions = (b) => ({ ...b, portions: entries.filter(e => e.batchId === b._id).sort((x, y) => new Date(y.time) - new Date(x.time)).map(e => ({ entryId: e._id, time: new Date(e.time).toISOString(), qty: S.portionQty(e, b.yield), kcal: e.totalKcal })) });
+app.get('/api/batches', (q, r) => ok(r, [...batches].sort((a, b) => new Date(b.preparedAt) - new Date(a.preparedAt)).map(withPortions)));
+app.post('/api/batches', (q, r) => { try { const { name, preparedAt, items, yield: y } = q.body; if (!name?.trim() || !items?.length || !(y?.qty > 0)) return bad(r, 'A batch needs a name, ingredients and a prepared amount.', 400);
+  const c = compute({ who: 'baby', kind: 'meal', time: preparedAt, items, groups: [{ kind: 'bowl', fraction: 1 }], acknowledgeUnknown: true });
+  const b = { _id: nid(), name: name.trim(), preparedAt, items: c.items, wholeKcal: c.wholeKcal ?? c.totalKcal, kcalStatus: S.entryStatus(c), kcalEstimated: c.kcalEstimated, allergens: c.allergens, yield: y, discards: [] };
+  batches.push(b); ok(r, withPortions(b), 201); } catch (e) { bad(r, e.message, e.status ?? 500); } });
+app.post('/api/batches/:id/portions', (q, r) => { try { const { qty, time, clientId } = q.body; if (clientId) { const ex = entries.find(e => e.clientId === clientId); if (ex) return ok(r, ex); }
+  const b = batches.find(b => b._id === q.params.id); if (!b) return bad(r, 'Batch not found', 404); if (!(qty > 0)) return bad(r, 'Enter an amount above zero.', 400);
+  const { remaining } = S.batchBalance(withPortions(b)); if (qty > remaining + 1e-9) return bad(r, `Only ${remaining} ${b.yield.unit} of this batch is left to log.`, 400);
+  const c = compute({ who: 'baby', kind: 'meal', time, label: b.name, items: b.items.map(i => ({ raw: i.raw, foodId: i.foodId, foodName: i.foodName, qty: i.qty, unit: i.unit, ...(i.manualKcal ? { kcal: i.kcal, manualKcal: true } : {}), allergens: i.allergens })), groups: [{ kind: 'bowl', fraction: 1, prepared: b.yield, eaten: { qty, unit: b.yield.unit } }], clientId, acknowledgeUnknown: true }, { items: b.items });
+  const e = { ...c, _id: nid(), batchId: b._id }; entries.push(e); ok(r, e, 201); } catch (e) { bad(r, e.message, e.status ?? 500); } });
+app.post('/api/batches/:id/discards', (q, r) => { const b = batches.find(b => b._id === q.params.id); if (!b) return bad(r, 'Batch not found', 404); const { remaining } = S.batchBalance(withPortions(b)); if (!(q.body.qty > 0) || q.body.qty > remaining + 1e-9) return bad(r, `Only ${remaining} ${b.yield.unit} of this batch is left.`, 400); b.discards.push({ qty: q.body.qty, at: new Date().toISOString() }); ok(r, withPortions(b)); });
+app.delete('/api/batches/:id', (q, r) => { batches = batches.filter(b => b._id !== q.params.id); r.status(204).end(); });
 app.delete('/api/entries/:id', (q, r) => { entries.splice(entries.findIndex(e => e._id === q.params.id), 1); r.status(204).end(); });
 app.get('/api/summary/day', (q, r) => { const f = new Date(q.query.from), t = new Date(q.query.to); const inR = x => new Date(x.time) >= f && new Date(x.time) < t; const es = entries.filter(inR).sort((a, b) => new Date(b.time) - new Date(a.time)); const totals = S.summarizeDay(es); ok(r, { date: q.query.from, target: settings.dailyKcalTarget, babyKcal: Math.round(totals.kcal), babyKcalMeals: Math.round(totals.kcal), babyKcalNursing: 0, totals, entries: es, reactions: reactions.filter(inR) }); });
 app.get('/api/summary/range', (q, r) => { const days = Math.min(Math.max(Number(q.query.days) || 7, 1), 366); const tz = Number(q.query.tzOffset) || 0; const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(q.query.end ?? '')); const ln = new Date(Date.now() - tz * 60000); const endDay = m ? Date.UTC(+m[1], +m[2] - 1, +m[3] + 1) : Date.UTC(ln.getUTCFullYear(), ln.getUTCMonth(), ln.getUTCDate() + 1); const end = new Date(endDay + tz * 60000); const start = new Date(end - days * 864e5); ok(r, { target: settings.dailyKcalTarget, showTarget: settings.showKcalTarget !== false, from: start, to: end, days: S.summarizeRange(entries.filter(e => e.who === 'baby'), reactions, start, days, tz) }); });

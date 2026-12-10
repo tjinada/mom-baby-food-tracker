@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Bookmark, Calculator, Check, HelpCircle, Minus, Plus, RotateCcw, ScanBarcode, Search, Trash2 } from 'lucide-react';
+import { AlertCircle, Bookmark, Calculator, Check, CookingPot, HelpCircle, Minus, Plus, RotateCcw, ScanBarcode, Search, Trash2 } from 'lucide-react';
 import {
   ALLERGENS,
   COUNT_UNITS,
@@ -113,6 +113,7 @@ export function LogMealPage() {
   const [fraction, setFraction] = useState(1);
   const [customPct, setCustomPct] = useState('');
   const [prepQty, setPrepQtyRaw] = useState('');
+  const [batchBusy, setBatchBusy] = useState(false);
   // Until the bowl size is typed, loaded or restored, it follows the ingredients added up
   const [prepTouched, setPrepTouched] = useState(false);
   const setPrepQty = (v: string) => { setPrepQtyRaw(v); setPrepTouched(v.trim() !== ''); };
@@ -429,6 +430,39 @@ export function LogMealPage() {
       setError(`${getErrorMessage(e)} Nothing was lost: check and try again.`);
     } finally {
       setRecipeBusy(false);
+    }
+  };
+
+  // A prepared batch keeps this food and its measured amount without logging anything
+  const saveAsBatch = async () => {
+    setError('');
+    const amount = prep ?? autoPrep;
+    if (!amount || amount <= 0) {
+      setError('A batch needs its prepared amount. Choose “By amount” under “How much was eaten” and enter how much was made.');
+      return;
+    }
+    if (sepLines.length > 0) {
+      setError('A batch is one mixed food. Move the separately served items back into the bowl, or log them on their own.');
+      return;
+    }
+    const name = await promptDialog({ title: 'Save as a prepared batch', label: 'Name', initial: label ?? saved.find((s) => s._id === usedSavedId)?.name ?? '', placeholder: 'Oatmeal with banana', confirmLabel: 'Save batch' });
+    if (!name?.trim()) return;
+    setBatchBusy(true);
+    try {
+      await apiClient.post('/batches', {
+        name: name.trim(),
+        preparedAt: body.time,
+        items: body.items.map((i) => ({ raw: i.raw, foodId: i.foodId, foodName: i.foodName, qty: i.qty, unit: i.unit, ...(i.manualKcal ? { kcal: i.kcal, manualKcal: true } : {}) })),
+        yield: { qty: amount, unit: amountUnit },
+      });
+      qc.invalidateQueries({ queryKey: keys.batches });
+      clearDraft(draftKey(who));
+      toast(`Saved the batch “${name.trim()}”. Nothing is logged yet.`);
+      navigate('/batches');
+    } catch (e) {
+      setError(getErrorMessage(e));
+    } finally {
+      setBatchBusy(false);
     }
   };
 
@@ -882,6 +916,15 @@ export function LogMealPage() {
         <button type="button" className="btn-ghost self-start" disabled={saveMeal.isPending} onClick={saveAsMeal}>
           <Bookmark className="h-4 w-4" aria-hidden /> {saveMeal.isSuccess ? 'Saved. Save again as another meal' : 'Save as a reusable meal'}
         </button>
+      )}
+
+      {isBaby && lines.length > 0 && !recipeId && !editId && (
+        <div className="flex flex-col gap-1">
+          <button type="button" className="btn-ghost self-start" disabled={batchBusy} onClick={saveAsBatch}>
+            <CookingPot className="h-4 w-4" aria-hidden /> Save as a prepared batch
+          </button>
+          <p className="hint">For food made once and eaten over several feedings. Saving a batch counts nothing. You log each portion from it when it is eaten.</p>
+        </div>
       )}
 
       <ErrorText>{error}</ErrorText>

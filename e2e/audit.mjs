@@ -2,6 +2,7 @@
 import { chromium } from 'playwright';
 import { B, seed, api } from './seed.mjs';
 await seed();
+{ const b = await api('POST', '/batches', { name: 'Oatmeal with banana', preparedAt: new Date().toISOString(), items: [{ raw: '4 tbsp banana puree', foodName: 'Banana puree', qty: 4, unit: 'tbsp' }, { raw: '4 tbsp rice cereal', foodName: 'Rice cereal, infant, dry', qty: 4, unit: 'tbsp' }], yield: { qty: 8, unit: 'tbsp' } }); await api('POST', `/batches/${b._id}/portions`, { qty: 2, time: new Date().toISOString() }); }
 const rx = (await api('GET', '/reactions'))[0]; const meal = (await api('GET', '/meals/saved'))[0];
 const b = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
 const totals = { small: 0, contrast: 0, overflow: 0, unlabeled: 0 }; const seen = new Set();
@@ -57,6 +58,8 @@ const fillMeal = async (t) => { const box = p.locator('#meal-text'); if (!(await
   await go('/insights?tab=growth', 'growth');
   await go('/insights?tab=growth&add=1', 'growth-add');
   await go('/insights/report', 'report');
+  await go('/batches', 'batches');
+  await go('/batches', 'batch-portion', () => p.getByRole('button', { name: 'Log a portion' }).click());
   await go('/foods', 'foods');
   await go('/foods', 'food-edit', () => p.getByRole('button', { name: /^Almond butter/ }).click());
   await go('/foods', 'food-add', () => p.getByRole('button', { name: 'Add food' }).click());

@@ -215,6 +215,8 @@ export interface Entry {
   notes?: string;
   /** Made up by the phone for each new entry, so a repeated save is not stored twice. */
   clientId?: string;
+  /** Set when this entry is a portion taken from a prepared batch. */
+  batchId?: string;
   createdAt?: string;
 }
 
@@ -409,4 +411,42 @@ export type BarcodeLookup = { found: 'food'; food: Food } | { found: 'product'; 
 export function normalizeBarcode(code: string): string {
   const d = code.replace(/\D/g, '');
   return d.length === 12 ? '0' + d : d;
+}
+
+/**
+ * One specific preparation of food with a measured amount, eaten in several portions at different times.
+ * Preparing a batch adds nothing to any day: only the portions logged from it count, each as its own entry.
+ * "Remaining" is bookkeeping (prepared minus logged minus discarded). It says nothing about whether food is safe to keep.
+ */
+export interface Batch {
+  _id: string;
+  name: string;
+  preparedAt: string;
+  /** The ingredients as they were worked out when the batch was made. Later edits to a food do not change them. */
+  items: EntryItem[];
+  /** Calories in the whole batch that are known. */
+  wholeKcal: number;
+  kcalStatus: 'complete' | 'partial' | 'unknown';
+  kcalEstimated?: boolean;
+  allergens: Allergen[];
+  /** The measured amount that was made. */
+  yield: { qty: number; unit: Unit };
+  discards: Array<{ qty: number; at: string; note?: string }>;
+  notes?: string;
+  /** Filled in by the server when listing: the portions logged from this batch, newest first. */
+  portions?: Array<{ entryId: string; time: string; qty: number; kcal: number }>;
+  createdAt?: string;
+}
+
+/** How much of a batch one portion entry took: its eaten share of the bowl times the batch's prepared amount. */
+export function portionQty(entry: Pick<Entry, 'groups'>, batchYield: { qty: number }): number {
+  const f = entry.groups?.[0]?.fraction ?? 1;
+  return Math.round(f * batchYield.qty * 1000) / 1000;
+}
+
+/** Prepared minus logged minus discarded, never below zero. */
+export function batchBalance(b: Pick<Batch, 'yield' | 'discards' | 'portions'>): { logged: number; discarded: number; remaining: number } {
+  const logged = (b.portions ?? []).reduce((s, p) => s + p.qty, 0);
+  const discarded = b.discards.reduce((s, d) => s + d.qty, 0);
+  return { logged, discarded, remaining: Math.max(0, Math.round((b.yield.qty - logged - discarded) * 1000) / 1000) };
 }

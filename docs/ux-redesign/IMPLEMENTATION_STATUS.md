@@ -25,7 +25,7 @@ The work is in five local commits grouped by phase. The screens were written tog
 | `pnpm --filter @mbft/shared test` | 94 of 94 pass (50 engine tests) |
 | `pnpm --filter @mbft/shared build`, `pnpm --filter @mbft/frontend build` | pass |
 | `tsc --noEmit` for frontend and backend | pass |
-| `e2e/flows.mjs` (acceptance checks, mock API) | 232 of 232 pass, no console errors |
+| `e2e/flows.mjs` (acceptance checks, mock API) | 252 of 252 pass, no console errors |
 | `e2e/audit.mjs` (24 screens and sheets; dark at 320/375/390/430, light at 320/390) | 0 contrast failures (WCAG AA), 0 horizontal overflow, 0 touch targets under 44 px after one fix. The script also reports "unlabeled" inputs inside the closed Advanced section of the food form; these are false positives (the labels exist but are hidden with the section). |
 | `packages/backend/test/barcode.test.ts` (scan mapping, no database) | 4 of 4 pass |
 | `packages/backend/test/usda.test.ts` (retries when USDA answers 400 or 5xx, USDA replaced by a stand-in) | 4 of 4 pass |
@@ -164,16 +164,20 @@ Source: `Food_Tracker_V2_UX_Refinement.pdf` and the prompt that came with it. Te
 | C4 | Rounding: "How calculated" and the open timeline row show the unrounded total and explain that lines are rounded only for display. 30 + 22 shown beside 53 is rounding, not a second calculation. | C | Done | `pages/LogMealPage.tsx`, `pages/TodayPage.tsx` | |
 | C5 | Modilac Rice allergens. The stored food has Soy and Corn, not reviewed (read-only check of the live record). "Dairy" on the meal row was added by a word guess on the name ("formula"). Fixed: a line that is one of the foods by name uses that food's tags only. Past meals are not changed. | C | Done. Whether the product is free of milk must be confirmed against the tin. | `pages/LogMealPage.tsx` | flows 24g |
 | C6 | Breakdown is by ingredient: formula mixed into a bowl counts under Formula. Now labelled on the card. | C | Done | `pages/TodayPage.tsx` | |
-| D1 | Prepared batches | D | Deferred. Needs a new collection and allocation rules; not started. | | |
-| D2 | Daily feeding summary in Insights | D | Deferred. | | |
+| D1 | Prepared batches: one preparation with a measured amount, eaten in several portions. Saving a batch counts nothing. Each portion is an ordinary entry at its own time, with the batch's ingredients as they were when it was made. The screen shows prepared, logged and remaining, a portion history, and "thrown away". More than is left cannot be logged or edited in, a repeated send is not counted twice, and removing a batch keeps its logged portions. Remaining is labelled as bookkeeping, not food safety. | D | Done in simulation. The new server routes were typechecked and mirrored in the mock server, not run against MongoDB. | `shared/src/types.ts`, `backend/src/modules/batches/*`, `backend/src/modules/entries/*`, `pages/BatchesPage.tsx`, `pages/LogMealPage.tsx`, `components/QuickLog.tsx` | flows 28 |
+| D2 | Daily feeding summary in Insights: one day at a time with previous and next. Expressed milk, prepared formula, bottles, solid meals, nursing as time only, reactions as "None logged". Gaps are left as gaps. | D | Done | `pages/InsightsPage.tsx` | flows 29 |
 
 Deliberate differences from the brief:
 
 - Prepared amount. The brief says to use a measured final yield and not the sum of the raw ingredients. The family asked on 9 December for the ingredient total to be the default, because they do not measure the finished food. The prepared amount box is therefore filled in from the ingredients, labelled as such, and replaced by whatever is typed. A typed value smaller than the ingredients is questioned, not blocked.
 - Requiring a deliberate portion choice for a new meal was considered and not done. New meals still start on "All".
 
-Results: shared 95/95, browser flows 232/232, layout audit at 320, 375, 390 and 430 wide with 0 small targets, 0 contrast failures and 0 overflow. Backend typecheck passes. Backend API tests were not run (no MongoDB in this environment). Not measured: scroll depth and tap counts before and after. Not checked: 200% text, rotation, reduced motion beyond the existing CSS.
+Results: shared 95/95, browser flows 252/252, layout audit at 320, 375, 390 and 430 wide with 0 small targets, 0 contrast failures and 0 overflow. Backend typecheck passes. Backend API tests were not run (no MongoDB in this environment). Not measured: scroll depth and tap counts before and after. Not checked: 200% text, rotation, reduced motion beyond the existing CSS.
 
 Screenshots: `ux-redesign/v2/` in the project files (simulated 390 x 844, sample data).
 
-Rollback: `git revert` of the V2 commits. There is no data change to undo.
+Data impact of Phase D: additive only. A new `batches` collection is created the first time a batch is saved, and portion entries carry an optional `batchId`. No existing record is read differently or rewritten, and there is no migration. Batches need a connection: they are not queued offline.
+
+Known limits of batches: a portion is a share of the whole batch, so a batch is one mixed food (separately served items are refused). Opening a portion in the full meal editor allows its ingredients to be changed, which changes that portion only. There is no "edit batch" yet: remove and save again.
+
+Rollback: `git revert` of the V2 commits. Entries logged from a batch remain valid ordinary entries; the unused `batches` collection can be left in place.

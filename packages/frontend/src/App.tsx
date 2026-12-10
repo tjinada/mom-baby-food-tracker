@@ -11,6 +11,7 @@ import { ReactionPage } from '@/pages/ReactionPage';
 import { InsightsPage } from '@/pages/InsightsPage';
 import { ReportPage } from '@/pages/ReportPage';
 import { FoodsPage } from '@/pages/FoodsPage';
+import { BatchesPage } from '@/pages/BatchesPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 
 /** Old /log links and home-screen shortcuts: show Today with the quick-log sheet open. */
@@ -46,6 +47,7 @@ export default function App() {
             <Route path="insights" element={<InsightsPage />} />
             <Route path="insights/report" element={<ReportPage />} />
             <Route path="foods" element={<FoodsPage />} />
+            <Route path="batches" element={<BatchesPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
