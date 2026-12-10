@@ -194,22 +194,23 @@ export function LogMilkPage() {
   if (editId && !editing) return <Spinner label="Loading feed" />;
   const unitText = unit === 'oz' ? 'fl oz' : 'ml';
   const dateNote = !editId && params.get('date') && params.get('date') !== localDate() ? `For ${formatDate(params.get('date')!, { weekday: 'short', month: 'short', day: 'numeric' })}` : undefined;
-  const title = editId ? 'Edit feed' : mode === 'nursing' ? 'Log nursing' : mode === 'formula' ? 'Log formula' : 'Log breast milk';
+  const title = editId ? 'Edit feed' : mode === 'nursing' ? 'Log nursing' : 'Log a bottle';
 
   return (
     <div className="flex min-h-[calc(100dvh-5rem)] flex-col gap-4">
       <PageHeader title={title} subtitle={dateNote} back />
 
-      <Tabs
-        label="Kind of feed"
-        value={mode}
-        onChange={(m) => { setMode(m); setTried(false); setError(undefined); }}
-        options={[
-          { value: 'breast_milk', label: 'Breast milk' },
-          { value: 'formula', label: 'Formula' },
-          { value: 'nursing', label: 'Nursing' },
-        ]}
-      />
+      {mode !== 'nursing' && (
+        <Tabs
+          label="What is in the bottle"
+          value={mode}
+          onChange={(m) => { setMode(m); setTried(false); setError(undefined); }}
+          options={[
+            { value: 'breast_milk', label: 'Breast milk' },
+            { value: 'formula', label: 'Formula' },
+          ]}
+        />
+      )}
 
       {mode !== 'nursing' ? (
         <>

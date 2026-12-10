@@ -10,6 +10,7 @@ import {
   weightPromptUnit,
   foodCategory,
   foodPrep,
+  VOLUME_ML,
   ownFirst,
   formulaIntent,
   kcalFor,
@@ -102,7 +103,10 @@ export function LogMealPage() {
   const [bowlMode, setBowlMode] = useState<'fraction' | 'amount'>('fraction');
   const [fraction, setFraction] = useState(1);
   const [customPct, setCustomPct] = useState('');
-  const [prepQty, setPrepQty] = useState('');
+  const [prepQty, setPrepQtyRaw] = useState('');
+  // Until the bowl size is typed, loaded or restored, it follows the ingredients added up
+  const [prepTouched, setPrepTouched] = useState(false);
+  const setPrepQty = (v: string) => { setPrepQtyRaw(v); setPrepTouched(v.trim() !== ''); };
   const [eatenQty, setEatenQty] = useState('');
   // The list box is for pasting a texted note; adding by search is the main way
   const [pasteOpen, setPasteOpen] = useState(false);
@@ -240,7 +244,23 @@ export function LogMealPage() {
   const sepLines = lines.filter((l) => l.separate);
 
   // The bowl's share eaten, from a fraction or from measured amounts
-  const prep = parseAmount(prepQty);
+  // The bowl's size from its ingredients, in the chosen unit, when every ingredient is a known volume
+  const autoPrep = useMemo(() => {
+    const per = VOLUME_ML[amountUnit];
+    if (!per || bowlLines.length === 0) return undefined;
+    let ml = 0;
+    for (const l of bowlLines) {
+      const v = VOLUME_ML[l.unit];
+      const pu = l.food?.perUnit;
+      if (v) ml += l.qty * v;
+      else if (pu?.ml && pu.unit === l.unit) ml += l.qty * pu.ml;
+      else return undefined;
+    }
+    return Math.round((ml / per) * 100) / 100;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lines, amountUnit]);
+  const prepText = prepTouched ? prepQty : autoPrep !== undefined ? String(autoPrep) : '';
+  const prep = parseAmount(prepText);
   const eatenAmt = parseAmount(eatenQty);
   const pct = customPct.trim() === '' ? undefined : parseAmount(customPct);
   const bowlGroup: ConsumptionGroup =
@@ -281,7 +301,7 @@ export function LogMealPage() {
       ...(editId ? { refreshBasis } : { clientId }),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [who, time, label, notes, lines, separate, bowlMode, fraction, customPct, prepQty, eatenQty, amountUnit, clientId, refreshBasis, editId]);
+  }, [who, time, label, notes, lines, separate, bowlMode, fraction, customPct, prepText, eatenQty, amountUnit, clientId, refreshBasis, editId]);
 
   // The same engine the server stores with, so the preview and the saved entry cannot disagree
   const preview = useMemo(() => computeEntry({ ...body, acknowledgeUnknown: true }, foods, editing), [body, foods, editing]);
@@ -454,7 +474,7 @@ export function LogMealPage() {
 
   return (
     <div className="flex min-h-[calc(100dvh-5rem)] flex-col gap-4">
-      <PageHeader title={editId ? 'Edit meal' : isBaby ? 'Log solid meal' : "Log mom's meal"} subtitle={dateNote} back />
+      <PageHeader title={editId ? 'Edit meal' : isBaby ? 'Mixed bowl' : "Log mom's meal"} subtitle={dateNote} back />
 
       {pendingDraft && !dirty.current && (
         <div role="status" className="card flex flex-col gap-2 p-3">
@@ -587,14 +607,14 @@ export function LogMealPage() {
           {bowlLines.length > 0 && (
             <section className="card flex flex-col gap-3 p-4" aria-label="How much was eaten">
               <div className="flex items-baseline justify-between gap-2">
-                <h2 className="section-title">{sepLines.length || bowlLines.length > 1 ? 'Mixed into one bowl' : 'How much was eaten?'}</h2>
-                <span className="num text-sm text-slate-600">Whole: {kcal(bowlWhole)} kcal{bowlLines.some((l) => l.finalKcal === undefined) ? ' known' : ''}</span>
+                <h2 className="section-title">How much did {sepLines.length ? 'he eat from the bowl' : 'baby eat'}?</h2>
+                <span className="num text-sm text-slate-600">{bowlLines.length > 1 ? 'Whole bowl' : 'All of it'}: {kcal(bowlWhole)} kcal{bowlLines.some((l) => l.finalKcal === undefined) ? ' known' : ''}</span>
               </div>
               <Segmented
-                label="How to enter the amount eaten"
+                label="How to say how much was eaten"
                 options={[
-                  { value: 'fraction', label: 'Fraction' },
-                  { value: 'amount', label: 'Measured amounts' },
+                  { value: 'fraction', label: 'Part of the bowl' },
+                  { value: 'amount', label: 'Spoons' },
                 ]}
                 value={bowlMode}
                 onChange={(m) => { touch(); setBowlMode(m); }}
@@ -615,12 +635,9 @@ export function LogMealPage() {
                   />
                 </div>
               ) : (
-                <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
-                  <Field label="Prepared">
-                    <input className="input num" inputMode="decimal" value={prepQty} onChange={(e) => { touch(); setPrepQty(e.target.value); }} placeholder="4" />
-                  </Field>
-                  <Field label="Eaten">
-                    <input className="input num" inputMode="decimal" value={eatenQty} aria-invalid={!!groupProblem(0) || undefined} onChange={(e) => { touch(); setEatenQty(e.target.value); }} placeholder="1.5" />
+                <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
+                  <Field label="Baby ate">
+                    <input className="input num" inputMode="decimal" value={eatenQty} aria-invalid={!!groupProblem(0) || undefined} onChange={(e) => { touch(); setEatenQty(e.target.value); }} placeholder="4" />
                   </Field>
                   <Field label="Unit">
                     <select className="input w-[5.5rem] px-2" value={amountUnit} onChange={(e) => { touch(); setAmountUnit(e.target.value as Unit); }}>
@@ -629,16 +646,31 @@ export function LogMealPage() {
                       ))}
                     </select>
                   </Field>
+                  <Field label="Out of a bowl of">
+                    <input className="input num" inputMode="decimal" value={prepText} onChange={(e) => { touch(); setPrepQtyRaw(e.target.value); setPrepTouched(true); }} placeholder="8" />
+                  </Field>
                 </div>
               )}
               <FieldError>{groupProblem(0)}</FieldError>
               {bowlMode === 'amount' && !groupProblem(0) && prep !== undefined && eatenAmt !== undefined && (
                 <p className="num text-sm text-slate-700">
-                  Prepared {num(prep, 2)} {unitLabel(amountUnit)} · Eaten {num(eatenAmt, 2)} {unitLabel(amountUnit)} · {Math.round(bowlFraction * 100)}%
+                  {num(eatenAmt, 2)} of {num(prep, 2)} {unitLabel(amountUnit)} eaten · {Math.round(bowlFraction * 100)}% of the bowl
                 </p>
               )}
               {bowlMode === 'amount' && (
-                <p className="hint">Measure the finished bowl, not the raw ingredients added up: cooking and mixing change the amount. The calories are shared evenly through the bowl.</p>
+                <p className="hint">
+                  {!prepTouched && autoPrep !== undefined
+                    ? `The bowl size is the ingredients added up (${num(autoPrep, 2)} ${unitLabel(amountUnit)}). Change it if the finished bowl came out bigger or smaller.`
+                    : prepTouched && autoPrep !== undefined && prep !== autoPrep
+                      ? `The ingredients add up to ${num(autoPrep, 2)} ${unitLabel(amountUnit)}. You entered a different bowl size, and that is what is used.`
+                      : 'Enter how big the finished bowl was, in the same spoon you counted with.'}{' '}
+                  The calories are shared evenly through the bowl.
+                </p>
+              )}
+              {bowlMode === 'amount' && prepTouched && autoPrep !== undefined && prep !== autoPrep && (
+                <button type="button" className="btn-ghost min-h-[44px] self-start text-sm" onClick={() => { touch(); setPrepQty(''); }}>
+                  Use {num(autoPrep, 2)} {unitLabel(amountUnit)} from the ingredients
+                </button>
               )}
             </section>
           )}

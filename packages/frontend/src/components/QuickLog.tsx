@@ -32,11 +32,13 @@ export function QuickLogSheet({ open, onClose }: { open: boolean; onClose: () =>
     navigate(to);
   };
 
+  // A bottle is breast milk or formula, chosen on its own screen; it opens on the kind given last
+  const lastBottle = recent.map((x) => (x.who === 'baby' && x.kind === 'meal' && x.items.length === 1 ? entryFeedKind(x) : undefined)).find((k) => k === 'breast_milk' || k === 'formula') ?? 'breast_milk';
+
   const feeding: Option[] = [
-    { label: 'Breast milk', icon: Milk, tone: 'text-milk', to: `/log/milk?type=breast_milk${dq}` },
-    { label: 'Formula', icon: Milk, tone: 'text-formula', to: `/log/milk?type=formula${dq}` },
+    { label: 'Bottle', icon: Milk, tone: 'text-milk', to: `/log/milk?type=${lastBottle}${dq}` },
     { label: 'Nursing', icon: Baby, tone: 'text-milk', to: `/log/milk?type=nursing${dq}` },
-    { label: 'Solid meal', icon: Soup, tone: 'text-solid', to: `/log/meal?who=baby${dq}` },
+    { label: 'Mixed bowl', icon: Soup, tone: 'text-solid', to: `/log/meal?who=baby${dq}` },
     { label: 'Saved meal', icon: Bookmark, tone: 'text-solid', to: '/foods?tab=meals' },
     { label: 'Mom meal', icon: Utensils, tone: 'text-momc', to: `/log/meal?who=mom${dq}` },
     { label: 'Reaction', icon: AlertTriangle, tone: 'text-rx', to: `/log/reaction${dateQuery('?', date)}` },
@@ -68,7 +70,7 @@ export function QuickLogSheet({ open, onClose }: { open: boolean; onClose: () =>
   return (
     <Sheet open={open} onClose={onClose} title="What would you like to log?" subtitle={date === localDate() ? undefined : `For ${formatDate(date, { weekday: 'long', month: 'short', day: 'numeric' })}`}>
       <div className="flex flex-col gap-4">
-        <div className="grid grid-cols-4 gap-2 max-[359px]:grid-cols-3">
+        <div className="grid grid-cols-3 gap-2">
           {feeding.map((o) => (
             <button key={o.label} type="button" onClick={() => go(o.to)} className="flex min-h-[76px] flex-col items-center justify-center gap-1.5 rounded-2xl bg-elevated px-1 text-center text-[13px] font-semibold leading-tight ring-1 ring-slate-200 transition active:scale-[0.97]">
               <o.icon className={cn('h-6 w-6', o.tone)} strokeWidth={1.9} aria-hidden />
