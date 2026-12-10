@@ -70,13 +70,12 @@ await step('03 bowl and bottle have their own share', async () => {
 await step('03b eaten more than prepared is rejected', async () => {
   await fresh(); await p.goto(B + '/log/meal?who=baby'); await w(500);
   await fillMeal('2 tbsp rice cereal'); await w(600);
-  await p.getByRole('radio', { name: 'Spoons' }).click(); await w(200);
-  if (await p.getByRole('button', { name: /^Change the total/ }).count()) { await p.getByRole('button', { name: /^Change the total/ }).click(); await w(200); }
-  await p.getByLabel('Total you mixed', { exact: true }).fill('4'); await p.getByLabel('Baby ate', { exact: true }).fill('5'); await w(400);
+  await p.getByRole('radio', { name: 'By amount' }).click(); await w(200);
+  await p.getByLabel('Prepared amount', { exact: true }).fill('4'); await p.getByLabel('Consumed amount', { exact: true }).fill('5'); await w(400);
   check('03b message explains', /more than|cannot be more/i.test(await body()), (await body()).slice(300, 700));
   await p.locator('button.btn-primary').last().click(); await w(500);
   check('03b nothing saved', (await dump()).entries.length === 0);
-  await p.getByLabel('Baby ate', { exact: true }).fill('1'); await w(400);
+  await p.getByLabel('Consumed amount', { exact: true }).fill('1'); await w(400);
   check('03b 1 of 4 tbsp = 25% = 8 kcal', /8 kcal/.test(await p.locator('button.btn-primary').last().innerText()) && await has('25%'), await p.locator('button.btn-primary').last().innerText());
 });
 
@@ -119,7 +118,7 @@ await step('05+16 reaction form', async () => {
 await step('06 dialogs trap and return focus', async () => {
   await fresh(); await p.goto(B + '/'); await w(600);
   const logBtn = p.getByRole('navigation').getByRole('button', { name: /Log/ }); await logBtn.focus(); await p.keyboard.press('Enter'); await w(500);
-  check('06 sheet is a labelled modal dialog', await p.getByRole('dialog', { name: 'What would you like to log?' }).count() === 1 && await p.locator('[role=dialog][aria-modal=true]').count() === 1);
+  check('06 sheet is a labelled modal dialog', await p.getByRole('dialog', { name: 'Quick log' }).count() === 1 && await p.locator('[role=dialog][aria-modal=true]').count() === 1);
   check('06 focus moved into the dialog', await p.evaluate(() => !!document.activeElement?.closest('[role=dialog]')));
   check('06 page behind is inert', await p.evaluate(() => document.getElementById('root').inert === true));
   let inside = true; for (let i = 0; i < 30; i++) { await p.keyboard.press('Tab'); inside &&= await p.evaluate(() => !!document.activeElement?.closest('[role=dialog]')); }
@@ -183,8 +182,8 @@ await step('10+11 saved meal with batch amount', async () => {
   check('10 opening the list logs nothing', (await dump()).entries.length === 0);
   await p.getByRole('button', { name: 'Use this meal' }).click(); await w(1000);
   check('10 still nothing logged after opening the draft', (await dump()).entries.length === 0);
-  check('11 prepared amount comes from the recipe', (await p.getByLabel('Total you mixed', { exact: true }).inputValue()) === '6', await p.getByLabel('Total you mixed', { exact: true }).inputValue().catch(() => 'no field'));
-  await p.getByLabel('Baby ate', { exact: true }).fill('3'); await w(500);
+  check('11 prepared amount comes from the recipe', (await p.getByLabel('Prepared amount', { exact: true }).inputValue()) === '6', await p.getByLabel('Prepared amount', { exact: true }).inputValue().catch(() => 'no field'));
+  await p.getByLabel('Consumed amount', { exact: true }).fill('3'); await w(500);
   // whole = 30 + 34.67 + 13.35 = 78.02 ; half = 39.0
   const label = await p.locator('button.btn-primary').last().innerText();
   check('11 3 of 6 tbsp eaten = 39 kcal', /39 kcal/.test(label) && await has('50%'), label);
@@ -390,14 +389,16 @@ await step('13h a pouch can be logged in tablespoons, and an amount changed from
   await fresh();
   await api('POST', '/foods', { name: 'Baby Gourmet Just Banana', aliases: [], kcalPer100g: 0, gramsPer: {}, allergens: [], perUnit: { unit: 'serving', kcal: 110, ml: 128 }, noWeightBasis: true, label: { kcal: 110, qty: 1, unit: 'serving', ml: 128 } });
   await p.goto(B + '/log/meal'); await w(700);
-  check('13h adding by search is the main action and the list box is tucked away', await p.getByRole('button', { name: 'Add an ingredient', exact: true }).count() === 1 && !(await p.locator('#meal-text').isVisible()) && await p.getByRole('button', { name: 'Paste or type a list' }).getAttribute('aria-expanded') === 'false');
-  await p.getByRole('button', { name: 'Add an ingredient', exact: true }).click(); await w(400);
+  check('13h adding by search is the main action and the list box is tucked away', await p.getByRole('button', { name: 'Add ingredients', exact: true }).count() === 1 && !(await p.locator('#meal-text').isVisible()) && await p.getByRole('button', { name: 'Paste or type a list' }).getAttribute('aria-expanded') === 'false');
+  check('13h with nothing added the footer asks for ingredients, not Log meal 0 kcal', await p.getByRole('button', { name: 'Add ingredients to continue' }).count() === 1 && !(await has('Log meal')));
+  await p.getByRole('button', { name: 'Add ingredients', exact: true }).click(); await w(400);
   await p.getByPlaceholder('Search your foods').last().fill('just banana'); await w(400);
-  await p.getByRole('button', { name: /Baby Gourmet Just Banana/ }).click(); await w(400);
   const d = p.getByRole('dialog');
+  await d.getByRole('button', { name: 'Add Baby Gourmet Just Banana' }).click(); await w(400);
+  await d.getByRole('button', { name: /of Baby Gourmet Just Banana\. Change/ }).click(); await w(300);
   check('13h spoons are offered first for a pouch with a volume', await d.getByLabel('Unit').inputValue() === 'tbsp', await d.getByLabel('Unit').inputValue());
   await d.getByLabel('Unit').selectOption('serving'); await w(200);
-  await d.getByRole('button', { name: 'Add to meal' }).click(); await w(700);
+  await d.getByRole('button', { name: 'Add 1 ingredient', exact: true }).click(); await w(700);
   let t = await body();
   check('13h a whole serving is 110 kcal and the row names its unit', /110 kcal/.test(t) && /1 serving/.test(t.split('Baby Gourmet Just Banana').pop().slice(0, 40)), t.split('Baby Gourmet Just Banana').pop().slice(0, 60));
   await p.getByRole('button', { name: /Baby Gourmet Just Banana/ }).first().click(); await w(500);
@@ -408,10 +409,18 @@ await step('13h a pouch can be logged in tablespoons, and an amount changed from
   await s.getByRole('button', { name: 'Update', exact: true }).click(); await w(700);
   t = await body();
   check('13h the line now reads 2 tbsp and is still the same food', (await p.locator('#meal-text').inputValue()) === '2 tbsp Baby Gourmet Just Banana' && /2 tbsp/.test(t) && /25 kcal/.test(t) && !t.includes('Not in your foods'), await p.locator('#meal-text').inputValue());
-  await p.getByRole('button', { name: 'Add another ingredient' }).click(); await w(400);
+  await p.getByRole('button', { name: 'Add more ingredients' }).click(); await w(400);
+  const d2 = p.getByRole('dialog');
   await p.getByPlaceholder('Search your foods').last().fill('banana puree'); await w(400);
-  await p.getByRole('dialog').getByRole('button', { name: /Banana puree/ }).first().click(); await w(400);
-  await p.getByRole('dialog').getByRole('button', { name: 'Add to meal' }).click(); await w(700);
+  await d2.getByRole('button', { name: 'Add Banana puree', exact: true }).click(); await w(300);
+  await p.getByPlaceholder('Search your foods').last().fill('rice cereal'); await w(400);
+  await d2.getByRole('button', { name: /^Add Rice cereal/ }).first().click(); await w(300);
+  await d2.getByRole('button', { name: /^More Rice cereal/ }).click(); await d2.getByRole('button', { name: /^More Rice cereal/ }).click(); await w(300);
+  check('13h two foods are picked in one sheet, with + raising the amount by half a spoon', await d2.getByRole('button', { name: 'Add 2 ingredients', exact: true }).count() === 1 && await d2.getByRole('button', { name: /^2 tbsp of Rice cereal/ }).count() === 1 && await has('2 ingredients selected'));
+  check('13h the meal behind the sheet is untouched until Add', (await p.locator('#meal-text').inputValue()).split('\n').length === 1);
+  await d2.getByRole('button', { name: /^Less Rice cereal/ }).click(); await d2.getByRole('button', { name: /^Less Rice cereal/ }).click(); await d2.getByRole('button', { name: /^Less Rice cereal/ }).click(); await d2.getByRole('button', { name: /^Less Rice cereal/ }).click(); await w(300);
+  check('13h − down to nothing takes the food back out', await d2.getByRole('button', { name: 'Add 1 ingredient', exact: true }).count() === 1);
+  await d2.getByRole('button', { name: 'Add 1 ingredient', exact: true }).click(); await w(700);
   await w(600);
   check('13h the new ingredient row is in view after adding', await p.locator('#meal-rows > *').last().evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; }));
   check('13h a second ingredient joins the bowl', (await p.locator('#meal-text').inputValue()).split('\n').length === 2 && await has('How much did baby eat?') && await has('Whole bowl:'));
@@ -441,15 +450,15 @@ await step('24c spoons can be picked for a food with only a weight', async () =>
 await step('24e adding a food with only a weight starts on tbsp and asks the spoon weight there', async () => {
   await fresh(); await api('POST', '/foods', { name: 'Ground beef, cooked', aliases: [], source: 'custom', kcalPer100g: 250, gramsPer: {}, allergens: [] });
   await p.goto(B + '/log/meal?who=baby'); await w(500);
-  await p.getByRole('button', { name: 'Add an ingredient', exact: true }).click(); await w(400);
+  await p.getByRole('button', { name: 'Add ingredients', exact: true }).click(); await w(400);
   await p.getByPlaceholder('Search your foods').last().fill('ground beef'); await w(400);
   const d = p.getByRole('dialog');
-  await d.getByRole('button', { name: /Ground beef, cooked/ }).first().click(); await w(400);
+  await d.getByRole('button', { name: 'Add Ground beef, cooked' }).click(); await w(400);
   check('24e the unit starts on tbsp', await d.getByLabel('Unit').inputValue() === 'tbsp', await d.getByLabel('Unit').inputValue());
-  check('24e the weight of one tbsp is asked, and adding waits for it', await has('How much does 1 tbsp of ground beef, cooked weigh?') && await d.getByRole('button', { name: 'Add to meal' }).isDisabled());
-  await d.getByLabel('Amount', { exact: true }).fill('2'); await p.locator('#spoon-weight').fill('10'); await w(300);
-  check('24e 2 tbsp at 10 g each is 50 kcal', await has('50 kcal for the whole amount'));
-  await d.getByRole('button', { name: 'Add to meal' }).click(); await w(900);
+  check('24e the weight of one tbsp is asked, and adding waits for it', await has('How much does 1 tbsp of ground beef, cooked weigh?') && await d.getByRole('button', { name: 'Add 1 ingredient', exact: true }).isDisabled());
+  await d.getByLabel('Amount', { exact: true }).fill('2'); await p.locator('[data-spoon-weight]').fill('10'); await w(300);
+  check('24e 2 tbsp at 10 g each is 50 kcal', await has('50 kcal for this amount'));
+  await d.getByRole('button', { name: 'Add 1 ingredient', exact: true }).click(); await w(900);
   const f = (await api('GET', '/foods')).find((x) => x.name === 'Ground beef, cooked');
   check('24e the spoon weight is remembered on the food', f?.gramsPer?.tbsp === 10, JSON.stringify(f?.gramsPer));
   check('24e the row shows 2 tbsp and 50 kcal', /2 tbsp/.test(await body()) && await has('50 kcal'));
@@ -462,7 +471,7 @@ await step('24d Today: no quick log row, timeline rows open on tap', async () =>
   const n = await rows.count();
   check('24d the day has rows, all closed', n > 0 && await p.locator('[data-row-toggle][aria-expanded="true"]').count() === 0, String(n));
   const hs = await rows.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
-  check('24d a closed row is one short strip', Math.max(...hs) <= 64, hs.join(','));
+  check('24d a closed row stays short, two lines of text at most', Math.max(...hs) <= 84, hs.join(','));
   check('24d edit and delete are tucked inside', await p.getByRole('button', { name: /^Delete / }).count() === 0);
   await rows.first().click(); await w(300);
   check('24d a tapped row shows its details and actions', await rows.first().getAttribute('aria-expanded') === 'true' && await p.getByRole('button', { name: /^Edit / }).count() === 1 && await p.getByRole('button', { name: /^Delete / }).count() === 1);
@@ -470,28 +479,57 @@ await step('24d Today: no quick log row, timeline rows open on tap', async () =>
   check('24d tapping again closes it', await p.getByRole('button', { name: /^Delete / }).count() === 0);
 });
 
+await step('24f Today: weight under the age, one filter control, repeat opens a draft', async () => {
+  await seed(); await p.goto(B + '/'); await w(1000);
+  check('24f the weight sits under the age and opens Growth, with no separate card', await p.getByRole('link', { name: /^Latest weight: .* kilograms, measured/ }).count() === 1 && !(await has('View growth history')) && !(await has('Latest weight ·')));
+  check('24f the four filter buttons are gone, one filter control remains', await p.getByRole('radio', { name: 'Reactions' }).count() === 0 && await p.getByRole('button', { name: /^Filter timeline/ }).count() === 1);
+  const ring = await p.getByRole('img', { name: /calories logged/ }).getAttribute('aria-label');
+  const all = await p.locator('[data-row-toggle]').count();
+  await p.getByRole('button', { name: /^Filter timeline/ }).click(); await w(400);
+  check('24f the filter opens as a dialog with four choices, All checked', await p.getByRole('dialog', { name: 'Filter timeline' }).count() === 1 && await p.getByRole('radio').count() === 4 && await p.getByRole('radio', { name: 'All activity' }).getAttribute('aria-checked') === 'true');
+  await p.getByRole('radio', { name: 'Baby feedings' }).click(); await w(500);
+  const some = await p.locator('[data-row-toggle]').count();
+  check('24f choosing one closes the sheet, narrows the list and shows what is active', await p.getByRole('dialog').count() === 0 && some > 0 && some <= all && await has('Baby · ' + some + ' of ' + all) && await p.getByRole('button', { name: 'Filter timeline. Showing Baby feedings' }).count() === 1, `${some} of ${all}`);
+  check('24f the totals do not change with the filter', await p.getByRole('img', { name: /calories logged/ }).getAttribute('aria-label') === ring);
+  await p.getByRole('button', { name: 'Show all', exact: true }).click(); await w(300);
+  check('24f Show all puts every record back', await p.locator('[data-row-toggle]').count() === all);
+  await p.goto(B + '/?'); await w(300);
+  const before = (await dump()).entries.length;
+  const bowl = p.locator('[data-row-toggle]').filter({ hasText: 'Breakfast bowl' }).first();
+  await bowl.click(); await w(300);
+  check('24f an open meal shows each ingredient with its amount and calories, what was eaten and the allergens', await has('Consumed') && await has('Calories counted') && await has('Recorded allergens') && await p.getByRole('button', { name: /^Repeat Breakfast bowl/ }).count() === 1 && await p.getByRole('button', { name: /^Save Breakfast bowl/ }).count() === 1);
+  await p.getByRole('button', { name: /^Repeat Breakfast bowl/ }).click(); await w(1200);
+  check('24f Repeat opens a draft with the same ingredients and logs nothing', /repeat=/.test(p.url()) && await has('Nothing is logged until you press Log') && await p.locator('#meal-rows > *').count() >= 2 && (await dump()).entries.length === before, p.url());
+  await p.goBack(); await w(600);
+  check('24f leaving the draft still logs nothing', (await dump()).entries.length === before);
+  await p.goto(B + '/?date=' + day(40)); await w(400);
+});
+
 await step('25 mixed bowl: ingredients, then how much baby ate', async () => {
   await fresh(); await p.goto(B + '/'); await w(600);
   await p.getByRole('navigation').getByRole('button', { name: /Log/ }).click(); await w(400);
   const names = (await p.getByRole('dialog').getByRole('button').allInnerTexts()).map(t => t.trim());
-  check('25 the menu offers Bottle, Nursing and Mixed bowl', ['Bottle', 'Nursing', 'Mixed bowl'].every(n => names.includes(n)) && !names.includes('Solid meal') && !names.includes('Formula'), names.join(' | '));
-  await p.getByRole('dialog').getByRole('button', { name: 'Mixed bowl' }).click(); await w(700);
-  check('25 opens the mixed bowl screen', await p.getByRole('heading', { name: 'Mixed bowl' }).count() === 1);
+  check('25 the menu offers six tiles, with weight on its own row', ['Bottle', 'Nursing', 'Solid meal', 'Saved meal', 'Mom meal', 'Reaction'].every(n => names.includes(n)) && !names.includes('Mixed bowl') && !names.includes('Weight') && !names.includes('Formula') && names.includes('Log weight or length'), names.join(' | '));
+  await p.getByRole('dialog').getByRole('button', { name: 'Solid meal' }).click(); await w(700);
+  check('25 opens the solid meal screen with no main menu behind the save bar', await p.getByRole('heading', { name: 'Solid meal' }).count() === 1 && !(await p.getByRole('navigation', { name: 'Main' }).isVisible()));
   await fillMeal('1 tbsp rice cereal\n4 tbsp prepared formula\n1 tbsp almond butter\n1 tbsp water\n1 tbsp banana puree'); await w(900);
-  check('25 asks how much baby ate, in plain words', await has('How much did baby eat?') && !(await has('Mixed into one bowl')) && await p.getByRole('radio', { name: 'Part of the bowl' }).count() === 1);
-  await p.getByRole('radio', { name: 'Spoons' }).click(); await w(300);
-  check('25 only how much he ate is asked, the total comes from the ingredients', await p.getByLabel('Total you mixed', { exact: true }).count() === 0 && await has('Out of 8 tbsp mixed'));
-  await p.getByLabel('Baby ate', { exact: true }).fill('4'); await w(500);
+  check('25 asks how much baby ate, in plain words', await has('How much did baby eat?') && !(await has('Mixed into one bowl')) && await p.getByRole('radio', { name: 'By fraction' }).count() === 1);
+  await p.getByRole('radio', { name: 'By amount' }).click(); await w(300);
+  check('25 the prepared amount starts from the ingredients added up', await p.getByLabel('Prepared amount', { exact: true }).inputValue() === '8' && await has('filled in from the ingredients added up (8 tbsp)'));
+  await p.getByLabel('Consumed amount', { exact: true }).fill('4'); await w(500);
   const whole = Number(/Whole bowl: (\d+) kcal/.exec(await body())?.[1]);
   const btn = await p.locator('button.btn-primary').last().innerText();
-  check('25 4 of 8 tbsp is half the bowl', await has('4 of 8 tbsp eaten · 50% of everything mixed') && Math.abs(Number(/(\d+) kcal/.exec(btn)?.[1]) - whole / 2) <= 1, btn + ' / whole ' + whole);
-  if (await p.getByRole('button', { name: /^Change the total/ }).count()) { await p.getByRole('button', { name: /^Change the total/ }).click(); await w(200); }
-  await p.getByLabel('Total you mixed', { exact: true }).fill('10'); await w(400);
-  check('25 a different finished bowl size can be typed, and put back', await has('40% of everything mixed') && await p.getByRole('button', { name: 'Use 8 tbsp from the ingredients' }).count() === 1);
-  await p.getByLabel('Total you mixed', { exact: true }).fill('4'); await w(400);
-  check('25 a total smaller than the ingredients is questioned', await has('Enter everything you mixed, not only the part you served him'));
+  check('25 4 of 8 tbsp is half the bowl', await has('4 of 8 tbsp eaten · 50% of the prepared amount') && await has('4 tbsp not eaten') && Math.abs(Number(/(\d+) kcal/.exec(btn)?.[1]) - whole / 2) <= 1, btn + ' / whole ' + whole);
+  await p.getByLabel('Prepared amount', { exact: true }).fill('10'); await w(400);
+  check('25 a different finished bowl size can be typed, and put back', await has('40% of the prepared amount') && await p.getByRole('button', { name: 'Use 8 tbsp from the ingredients' }).count() === 1);
+  await p.getByLabel('Prepared amount', { exact: true }).fill('4'); await w(400);
+  check('25 a total smaller than the ingredients is questioned', await has('everything that was made, not only the part you served him'));
   await p.getByRole('button', { name: 'Use 8 tbsp from the ingredients' }).click(); await w(400);
-  check('25 back to the ingredients total', await p.getByLabel('Total you mixed', { exact: true }).count() === 0 && await has('Out of 8 tbsp mixed') && await has('50% of everything mixed'));
+  check('25 back to the ingredients total', await p.getByLabel('Prepared amount', { exact: true }).inputValue() === '8' && await has('50% of the prepared amount'));
+  await p.getByLabel('Prepared amount', { exact: true }).fill('4'); await p.getByRole('group', { name: 'Quick consumed amounts' }).getByRole('button', { name: '1.5', exact: true }).click(); await w(400);
+  const whole2 = Number(/Whole bowl: (\d+)/.exec(await body())?.[1]);
+  check('25 1.5 of a measured 4 tbsp is 37.5% of the bowl', await has('37.5% of the prepared amount') && await has('2.5 tbsp not eaten') && Math.abs(Number(/(\d+) kcal/.exec(await p.locator('button.btn-primary').last().innerText())?.[1]) - whole2 * 0.375) <= 1);
+  await p.getByRole('button', { name: 'Use 8 tbsp from the ingredients' }).click(); await p.getByLabel('Consumed amount', { exact: true }).fill('4'); await w(400);
   await p.locator('button.btn-primary').last().click(); await w(900);
   const e = (await dump()).entries[0];
   check('25 saved as 4 of 8 tbsp', e && e.groups[0].prepared.qty === 8 && e.groups[0].eaten.qty === 4 && Math.abs(e.fractionEaten - 0.5) < 1e-9, JSON.stringify(e?.groups));
@@ -515,16 +553,19 @@ await step('27 panels stay above the on-screen keyboard', async () => {
   await fresh(); await p.setViewportSize({ width: 390, height: 844 }); await p.goto(B + '/log/meal'); await w(700);
   const kb = async (on) => p.evaluate((on) => { const r = document.documentElement; r.style.setProperty('--vvh', on ? '420px' : `${innerHeight}px`); r.style.setProperty('--vvt', '0px'); r.toggleAttribute('data-keyboard', on); }, on);
   const fits = async (loc) => { const b = await loc.boundingBox(); return !!b && b.y >= 0 && b.y + b.height <= 421; };
-  await p.getByRole('button', { name: 'Add an ingredient', exact: true }).click(); await w(400);
+  await p.getByRole('button', { name: 'Add ingredients', exact: true }).click(); await w(400);
   const panel = p.locator('[data-sheet-panel]').last();
   const search = p.getByPlaceholder('Search your foods').last();
   check('27 without a keyboard the panel sits at the bottom of the screen', Math.round((await panel.boundingBox()).y + (await panel.boundingBox()).height) === 844);
   await kb(true); await search.fill('bana'); await w(400);
   check('27 with the keyboard up the whole panel is in the visible part', await fits(panel), JSON.stringify(await panel.boundingBox()));
-  check('27 the search box and the first result can be seen', await fits(search) && await fits(p.getByRole('dialog').getByRole('button', { name: /Banana puree/ }).first()), JSON.stringify(await search.boundingBox()));
-  await p.getByRole('dialog').getByRole('button', { name: /Banana puree/ }).first().click(); await w(400);
-  check('27 the amount box and Add to meal can be seen', await fits(p.getByRole('dialog').getByLabel('Amount', { exact: true })) && await fits(p.getByRole('dialog').getByRole('button', { name: 'Add to meal' })));
-  await p.getByRole('dialog').getByRole('button', { name: 'Add to meal' }).click(); await w(600);
+  check('27 the search box and the first result can be seen', await fits(search) && await fits(p.getByRole('dialog').getByRole('button', { name: 'Add Banana puree', exact: true })), JSON.stringify(await search.boundingBox()));
+  await p.getByRole('dialog').getByRole('button', { name: 'Add Banana puree', exact: true }).click(); await w(400);
+  check('27 the results scroll inside the panel and the add button stays in view', await fits(p.getByRole('dialog').getByRole('button', { name: 'Add 1 ingredient', exact: true })) && await p.locator('[data-builder-list]').evaluate(el => getComputedStyle(el).overflowY === 'auto'));
+  await p.getByRole('dialog').getByRole('button', { name: /of Banana puree\. Change/ }).click(); await w(300);
+  const ab = await p.getByRole('dialog').getByLabel('Amount', { exact: true }).boundingBox(); const ub = await p.getByRole('dialog').getByLabel('Unit').boundingBox();
+  check('27 the amount box and the unit box are the same height', Math.abs(ab.height - ub.height) < 1 && await p.getByRole('dialog').getByLabel('Amount', { exact: true }).getAttribute('inputmode') === 'decimal', `${ab.height} / ${ub.height}`);
+  await p.getByRole('dialog').getByRole('button', { name: 'Add 1 ingredient', exact: true }).click(); await w(600);
   await p.getByRole('button', { name: /Banana puree/ }).first().click(); await w(500);
   check('27 the ingredient panel fits and scrolls inside itself', await fits(p.locator('[data-sheet-panel]').last()) && await p.locator('[data-sheet-panel]').last().evaluate(el => el.scrollHeight > el.clientHeight));
   await p.keyboard.press('Escape'); await kb(false); await w(300);

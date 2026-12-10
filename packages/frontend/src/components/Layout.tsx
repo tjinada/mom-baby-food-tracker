@@ -41,6 +41,8 @@ export function Layout() {
   const [online, setOnline] = useState(navigator.onLine);
   const [pending, setPending] = useState(pendingCount());
   const logOpen = useQuickLogOpen();
+  // Logging forms are focused screens: the main menu steps aside so there is one bar, the form's own save button
+  const focused = location.pathname.startsWith('/log/');
 
   useEffect(() => {
     const sync = async () => {
@@ -64,7 +66,14 @@ export function Layout() {
   }, [location.pathname, location.search, location.hash]);
 
   return (
-    <div className="mx-auto flex min-h-[100dvh] max-w-lg flex-col">
+    <div
+      className="mx-auto flex min-h-[100dvh] max-w-lg flex-col"
+      data-focused={focused || undefined}
+      style={{
+        ['--sticky-bottom' as string]: focused ? '0px' : 'calc(4rem + 1px + max(0.25rem, calc(env(safe-area-inset-bottom) - 1rem)))',
+        ['--sticky-pad' as string]: focused ? 'max(0.75rem, env(safe-area-inset-bottom))' : '0.75rem',
+      }}
+    >
       <PWAUpdatePrompt />
       <Toaster />
       <DialogHost />
@@ -78,10 +87,10 @@ export function Layout() {
               : 'Offline. New entries are kept on this phone and sent when you are back online.'}
         </div>
       )}
-      <main className="flex flex-1 flex-col px-5 pb-28">
+      <main className={cn('flex flex-1 flex-col px-5', focused ? 'pb-0' : 'pb-28')}>
         <Outlet />
       </main>
-      <nav aria-label="Main" className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-surface pb-[max(0.25rem,calc(env(safe-area-inset-bottom)-1rem))]">
+      <nav aria-label="Main" hidden={focused} className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-surface pb-[max(0.25rem,calc(env(safe-area-inset-bottom)-1rem))]">
         <div className="mx-auto grid h-16 max-w-lg grid-cols-5">
           {LEFT.map((t) => (
             <Tab key={t.to} {...t} />

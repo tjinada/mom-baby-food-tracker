@@ -47,7 +47,7 @@ export function AllergenChips({ allergens, className, tone = 'plain' }: { allerg
 }
 
 /** Bottom sheet on a phone, centred dialog on a wide screen. Focus handling comes from useModal. */
-export function Sheet({ open, onClose, title, subtitle, children }: { open: boolean; onClose: () => void; title: string; subtitle?: string; children: ReactNode }) {
+export function Sheet({ open, onClose, title, subtitle, children, full }: { open: boolean; onClose: () => void; title: string; subtitle?: string; children: ReactNode; /** Fill the visible screen and let the content manage its own scrolling (search with a list and a fixed footer). */ full?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useModal(open, ref, onClose);
@@ -63,7 +63,7 @@ export function Sheet({ open, onClose, title, subtitle, children }: { open: bool
       aria-labelledby={titleId}
     >
       <div aria-hidden className="fade-in fixed inset-0 bg-black/60" onClick={onClose} />
-      <div data-sheet-panel className="sheet-in relative max-h-[min(92dvh,var(--vvh,100dvh))] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl bg-surface px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-2 ring-1 ring-slate-200 sm:rounded-3xl">
+      <div data-sheet-panel className={cn('sheet-in relative w-full max-w-lg overscroll-contain rounded-t-3xl bg-surface px-5 pt-2 ring-1 ring-slate-200 sm:rounded-3xl', full ? 'flex h-[min(94dvh,var(--vvh,100dvh))] flex-col overflow-hidden pb-[max(0.75rem,env(safe-area-inset-bottom))]' : 'max-h-[min(92dvh,var(--vvh,100dvh))] overflow-y-auto pb-[max(1.25rem,env(safe-area-inset-bottom))]')}>
         <div aria-hidden className="mx-auto mb-1 h-1 w-10 rounded-full bg-slate-300 sm:hidden" />
         <div className="sticky top-0 z-10 -mx-5 mb-2 flex items-start justify-between gap-2 bg-surface px-5 pt-1">
           <div className="min-w-0 py-2">
@@ -76,7 +76,7 @@ export function Sheet({ open, onClose, title, subtitle, children }: { open: bool
             <X className="h-5 w-5" />
           </button>
         </div>
-        {children}
+        {full ? <div className="flex min-h-0 flex-1 flex-col">{children}</div> : children}
       </div>
     </div>,
     document.body
@@ -192,10 +192,10 @@ export function EmptyState({ icon, title, children, actions }: { icon?: ReactNod
   );
 }
 
-/** Keeps the main action in reach: sticks just above the bottom menu while the form scrolls. */
+/** Keeps the main action in reach: sticks above the bottom menu, or at the bottom edge on a focused logging form. */
 export function StickyActions({ children }: { children: ReactNode }) {
   return (
-    <div className="no-print sticky bottom-[calc(4rem+1px+max(0.25rem,calc(env(safe-area-inset-bottom)-1rem)))] z-30 -mx-5 mt-auto flex gap-2 border-t border-slate-200 bg-slate-50/95 px-5 py-3 backdrop-blur">
+    <div className="no-print sticky bottom-[var(--sticky-bottom,0px)] z-30 -mx-5 mt-auto flex gap-2 border-t border-slate-200 bg-slate-50/95 px-5 pb-[var(--sticky-pad,0.75rem)] pt-3 backdrop-blur">
       {children}
     </div>
   );

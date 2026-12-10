@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Bookmark, Calculator, Check, HelpCircle, Plus, RotateCcw, ScanBarcode, Search, Trash2 } from 'lucide-react';
+import { AlertCircle, Bookmark, Calculator, Check, HelpCircle, Minus, Plus, RotateCcw, ScanBarcode, Search, Trash2 } from 'lucide-react';
 import {
   ALLERGENS,
   COUNT_UNITS,
@@ -27,7 +27,7 @@ import {
   type Who,
 } from '@mbft/shared';
 import { apiClient, getErrorMessage } from '@/api/client';
-import { keys, useEntry, useFoods, useSavedMeals, useSettings, useWrite } from '@/api/hooks';
+import { keys, useEntry, useFoods, useRecentEntries, useSavedMeals, useSettings, useWrite } from '@/api/hooks';
 import { defaultEntryTime, formatDate, formatTime, fromLocalInput, localDate, toLocalInput } from '@/lib/dates';
 import { clearDraft, loadDraft, newClientId, saveDraft } from '@/lib/drafts';
 import { allergenLabel, kcal, num, parseAmount, qtyText, unitLabel } from '@/lib/format';
@@ -99,6 +99,10 @@ export function LogMealPage() {
   const formulaSpoons = useSettings().data?.formulaSpoons;
   const { data: saved = [] } = useSavedMeals();
   const { data: editing } = useEntry(editId);
+  // An earlier meal opened as a new draft: same ingredients and amounts, a new time, and nothing logged until Log is pressed
+  const repeatId = params.get('repeat') ?? undefined;
+  const { data: repeating } = useEntry(editId ? undefined : repeatId);
+  const [repeatedFrom, setRepeatedFrom] = useState<string>();
 
   const [who, setWho] = useState<Who>((params.get('who') as Who) || 'baby');
   const [text, setText] = useState('');
@@ -113,8 +117,6 @@ export function LogMealPage() {
   const [prepTouched, setPrepTouched] = useState(false);
   const setPrepQty = (v: string) => { setPrepQtyRaw(v); setPrepTouched(v.trim() !== ''); };
   const [eatenQty, setEatenQty] = useState('');
-  // The total box stays out of the way while the ingredients give the total
-  const [totalOpen, setTotalOpen] = useState(false);
   // The list box is for pasting a texted note; adding by search is the main way
   const [pasteOpen, setPasteOpen] = useState(false);
   const [amountUnit, setAmountUnit] = useState<Unit>('tbsp');
@@ -154,7 +156,7 @@ export function LogMealPage() {
 
   // Offer back a meal that was typed but never saved (not when editing or opening a saved meal)
   useEffect(() => {
-    if (editId || savedId || recipeId) return;
+    if (editId || savedId || recipeId || repeatId) return;
     const d = loadDraft<MealDraft>(draftKey(who));
     setPendingDraft(d?.data.text?.trim() ? d : undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -190,6 +192,24 @@ export function LogMealPage() {
     setTime(toLocalInput(editing.time));
     setNotes(editing.notes ?? '');
   }, [editing]);
+
+  useEffect(() => {
+    if (!repeating || repeatedFrom === repeating._id) return;
+    setWho(repeating.who);
+    const raws = repeating.items.map((i) => i.raw || `${i.qty} ${i.unit} ${i.foodName}`);
+    setText(raws.join('\n'));
+    setPins(Object.fromEntries(repeating.items.map((i, n) => [raws[n], i.foodId]).filter(([, id]) => id) as Array<[string, string]>));
+    setManual(Object.fromEntries(repeating.items.map((i, n) => [raws[n], i] as const).filter(([, i]) => i.manualKcal).map(([r, i]) => [r, i.kcal])));
+    // The amount eaten is for the person to choose again: it is not carried over
+    setSeparate(Object.fromEntries(repeating.items.map((i, n) => [raws[n], i] as const).filter(([, i]) => (i.group ?? 0) > 0).map(([r]) => [r, 1])));
+    setBowlMode('fraction');
+    setFraction(1);
+    setCustomPct('');
+    setPendingDraft(undefined);
+    setRepeatedFrom(repeating._id);
+    dirty.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repeating]);
 
   // Open a saved meal as a new draft. Nothing is logged until Log is pressed.
   useEffect(() => {
@@ -278,7 +298,6 @@ export function LogMealPage() {
   }, [lines, amountUnit]);
   const prepText = prepTouched ? prepQty : autoPrep !== undefined ? String(autoPrep) : '';
   const prep = parseAmount(prepText);
-  const showTotal = totalOpen || prepTouched || autoPrep === undefined;
   const eatenAmt = parseAmount(eatenQty);
   const pct = customPct.trim() === '' ? undefined : parseAmount(customPct);
   const bowlGroup: ConsumptionGroup =
@@ -526,7 +545,7 @@ export function LogMealPage() {
 
   return (
     <div className="flex min-h-[calc(100dvh-5rem)] flex-col gap-4">
-      <PageHeader title={recipeId ? 'Edit saved meal' : editId ? 'Edit meal' : isBaby ? 'Mixed bowl' : "Log mom's meal"} subtitle={dateNote} back />
+      <PageHeader title={recipeId ? 'Edit saved meal' : editId ? 'Edit meal' : isBaby ? 'Solid meal' : "Log mom's meal"} subtitle={dateNote} back />
 
       {pendingDraft && !dirty.current && (
         <div role="status" className="card flex flex-col gap-2 p-3">
@@ -543,6 +562,12 @@ export function LogMealPage() {
             </button>
           </div>
         </div>
+      )}
+
+      {repeatedFrom && repeating && !editId && (
+        <p role="status" className="rounded-2xl bg-elevated/60 p-3 text-[13px] text-slate-700 ring-1 ring-slate-200">
+          A copy of the {formatTime(repeating.time)} meal from {formatDate(repeating.time, { month: 'short', day: 'numeric' })}. Nothing is logged until you press Log. Check the time and how much was eaten. Calories are worked out from your foods as they are now.
+        </p>
       )}
 
       {recipeId && (
@@ -586,18 +611,7 @@ export function LogMealPage() {
         </div>
       )}
 
-      {isBaby && (
-        <div className="flex flex-col gap-2">
-          <h2 className="label">Ingredients</h2>
-          <button type="button" className={cn(lines.length ? 'btn-secondary' : 'btn-primary')} onClick={() => setAddOpen(true)}>
-            <Plus className="h-5 w-5" aria-hidden /> {lines.length ? 'Add another ingredient' : 'Add an ingredient'}
-          </button>
-          {lines.length === 0 && !pasteOpen && <p className="hint">Search your foods and add them one at a time. Tap an ingredient afterwards to change its amount or remove it.</p>}
-          <button type="button" className="btn-ghost min-h-[44px] self-start text-sm" aria-expanded={pasteOpen} aria-controls="meal-text-box" onClick={() => setPasteOpen((o) => !o)}>
-            {pasteOpen ? 'Hide the list box' : 'Paste or type a list'}
-          </button>
-        </div>
-      )}
+      {isBaby && <h2 className="label -mb-2">Ingredients</h2>}
 
       <div id="meal-text-box" className={cn('flex flex-col gap-1.5', isBaby && !pasteOpen && 'hidden')}>
         <label htmlFor="meal-text" className="label">
@@ -640,6 +654,18 @@ export function LogMealPage() {
             )
           )}
         </section>
+      )}
+
+      {isBaby && (
+        <div className="flex flex-col gap-1">
+          <button type="button" className={cn(lines.length ? 'btn-secondary' : 'btn-primary')} onClick={() => setAddOpen(true)}>
+            <Plus className="h-5 w-5" aria-hidden /> {lines.length ? 'Add more ingredients' : 'Add ingredients'}
+          </button>
+          {lines.length === 0 && !pasteOpen && <p className="hint">Pick several foods at once and set each amount. Tap an ingredient afterwards to change or remove it.</p>}
+          <button type="button" className="btn-ghost min-h-[44px] self-start text-sm" aria-expanded={pasteOpen} aria-controls="meal-text-box" onClick={() => setPasteOpen((o) => !o)}>
+            {pasteOpen ? 'Hide the list box' : 'Paste or type a list'}
+          </button>
+        </div>
       )}
 
       {!isBaby && lines.length > 0 && (
@@ -685,8 +711,8 @@ export function LogMealPage() {
               <Segmented
                 label="How to say how much was eaten"
                 options={[
-                  { value: 'fraction', label: 'Part of the bowl' },
-                  { value: 'amount', label: 'Spoons' },
+                  { value: 'fraction', label: 'By fraction' },
+                  { value: 'amount', label: 'By amount' },
                 ]}
                 value={bowlMode}
                 onChange={(m) => { touch(); setBowlMode(m); }}
@@ -707,49 +733,62 @@ export function LogMealPage() {
                   />
                 </div>
               ) : (
-                <div className={cn('grid items-end gap-2', showTotal ? 'grid-cols-[1fr_auto_1fr]' : 'grid-cols-[1fr_auto]')}>
-                  <Field label="Baby ate">
-                    <input className="input num" inputMode="decimal" value={eatenQty} aria-invalid={!!groupProblem(0) || undefined} onChange={(e) => { touch(); setEatenQty(e.target.value); }} placeholder="4" />
-                  </Field>
-                  <Field label="Unit">
-                    <select className="input w-[5.5rem] px-2" value={amountUnit} onChange={(e) => { touch(); setAmountUnit(e.target.value as Unit); }}>
-                      {AMOUNT_UNITS.map((u) => (
-                        <option key={u} value={u}>{unitLabel(u)}</option>
-                      ))}
-                    </select>
-                  </Field>
-                  {showTotal && (
-                  <Field label="Total you mixed">
-                    <input className="input num" inputMode="decimal" value={prepText} onChange={(e) => { touch(); setPrepQtyRaw(e.target.value); setPrepTouched(true); }} placeholder="8" />
-                  </Field>
-                  )}
-                </div>
+                <>
+                  <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
+                    <Field label="Prepared amount">
+                      <input className="input num h-12" inputMode="decimal" value={prepText} onChange={(e) => { touch(); setPrepQtyRaw(e.target.value); setPrepTouched(true); }} placeholder="8" />
+                    </Field>
+                    <Field label="Consumed amount">
+                      <input className="input num h-12" inputMode="decimal" value={eatenQty} aria-invalid={!!groupProblem(0) || undefined} onChange={(e) => { touch(); setEatenQty(e.target.value); }} placeholder="4" />
+                    </Field>
+                    <Field label="Unit">
+                      <select className="input h-12 w-[5.25rem] px-2" value={amountUnit} onChange={(e) => { touch(); setAmountUnit(e.target.value as Unit); }}>
+                        {AMOUNT_UNITS.map((u) => (
+                          <option key={u} value={u}>{unitLabel(u)}</option>
+                        ))}
+                      </select>
+                    </Field>
+                  </div>
+                  <div role="group" aria-label="Quick consumed amounts" className="flex flex-wrap gap-1.5">
+                    {[0.5, 1, 1.5, 2, 3].filter((q) => prep === undefined || q <= prep).map((q) => (
+                      <button key={q} type="button" aria-pressed={eatenAmt === q} className={cn('num min-h-[44px] min-w-[44px] rounded-xl px-3 text-sm font-semibold ring-1', eatenAmt === q ? 'bg-primary-600 text-white ring-primary-600' : 'bg-elevated ring-slate-300')} onClick={() => { touch(); setEatenQty(String(q)); }}>
+                        {q === 0.5 ? '½' : q}
+                      </button>
+                    ))}
+                    {prep !== undefined && (
+                      <button type="button" aria-pressed={eatenAmt === prep} className={cn('min-h-[44px] rounded-xl px-3 text-sm font-semibold ring-1', eatenAmt === prep ? 'bg-primary-600 text-white ring-primary-600' : 'bg-elevated ring-slate-300')} onClick={() => { touch(); setEatenQty(String(prep)); }}>
+                        All
+                      </button>
+                    )}
+                  </div>
+                </>
               )}
               <FieldError>{groupProblem(0)}</FieldError>
               {bowlMode === 'amount' && !groupProblem(0) && prep !== undefined && eatenAmt !== undefined && (
-                <p className="num text-sm text-slate-700">
-                  {num(eatenAmt, 2)} of {num(prep, 2)} {unitLabel(amountUnit)} eaten · {Math.round(bowlFraction * 100)}% of everything mixed
-                </p>
+                <>
+                  <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-slate-200">
+                    <div className="h-full rounded-full bg-solid" style={{ width: `${Math.min(100, Math.max(0, bowlFraction * 100))}%` }} />
+                  </div>
+                  <p className="num flex flex-wrap justify-between gap-x-3 text-sm text-slate-700">
+                    <span>{num(eatenAmt, 2)} of {num(prep, 2)} {unitLabel(amountUnit)} eaten · {num(bowlFraction * 100, 1)}% of the prepared amount</span>
+                    <span className="text-slate-600">{num(Math.max(0, prep - eatenAmt), 2)} {unitLabel(amountUnit)} not eaten</span>
+                  </p>
+                </>
               )}
               {bowlMode === 'amount' && (
                 <p className="hint">
                   {!prepTouched && autoPrep !== undefined
-                    ? `Out of ${num(autoPrep, 2)} ${unitLabel(amountUnit)} mixed, added up from the ingredients. Count only what he swallowed. What stayed in his bowl or the pot is left out.`
+                    ? `The prepared amount is filled in from the ingredients added up (${num(autoPrep, 2)} ${unitLabel(amountUnit)}). If you measured the finished food, type that instead. It is everything that was made, not only what went into his bowl.`
                     : prepTouched && autoPrep !== undefined && prep !== undefined && prep < autoPrep
-                      ? `The ingredients add up to ${num(autoPrep, 2)} ${unitLabel(amountUnit)}, and you entered less. Enter everything you mixed, not only the part you served him.`
+                      ? `The ingredients add up to ${num(autoPrep, 2)} ${unitLabel(amountUnit)}, and you entered less. The prepared amount is everything that was made, not only the part you served him.`
                       : prepTouched && autoPrep !== undefined && prep !== autoPrep
-                        ? `The ingredients add up to ${num(autoPrep, 2)} ${unitLabel(amountUnit)}. You entered a different total, and that is what is used.`
-                        : 'Enter how much the whole mix came to, in the same spoon you counted with, not only the part you served him.'}{' '}
-                  The calories are shared evenly through the mix.
+                        ? `The ingredients add up to ${num(autoPrep, 2)} ${unitLabel(amountUnit)}. You entered a different prepared amount, and that is what is used.`
+                        : 'Enter how much food was made in total, in the same unit you counted what he ate.'}{' '}
+                  The calories are shared evenly through the food, so this suits a well mixed bowl.
                 </p>
               )}
-              {bowlMode === 'amount' && !showTotal && (
-                <button type="button" className="btn-ghost min-h-[44px] self-start text-sm" onClick={() => setTotalOpen(true)}>
-                  Change the total ({num(autoPrep ?? 0, 2)} {unitLabel(amountUnit)})
-                </button>
-              )}
-              {bowlMode === 'amount' && autoPrep !== undefined && showTotal && (!prepTouched || prep !== autoPrep) && (
-                <button type="button" className="btn-ghost min-h-[44px] self-start text-sm" onClick={() => { touch(); setPrepQty(''); setTotalOpen(false); }}>
+              {bowlMode === 'amount' && autoPrep !== undefined && prepTouched && prep !== autoPrep && (
+                <button type="button" className="btn-ghost min-h-[44px] self-start text-sm" onClick={() => { touch(); setPrepQty(''); }}>
                   Use {num(autoPrep, 2)} {unitLabel(amountUnit)} from the ingredients
                 </button>
               )}
@@ -778,7 +817,7 @@ export function LogMealPage() {
               <div className="flex flex-col items-end gap-1">
                 {unknown > 0 && <Badge tone="warn">+ {unknown} unknown</Badge>}
                 {entry.kcalEstimated && <Badge>Estimate</Badge>}
-                {bowlLines.length > 0 && !amountIncomplete && <span className="num text-sm text-slate-600">{Math.round(bowlFraction * 100)}% of {bowlMode === 'amount' ? 'the mix' : 'bowl'}</span>}
+                {bowlLines.length > 0 && !amountIncomplete && <span className="num text-sm text-slate-600">{Math.round(bowlFraction * 100)}% of {bowlMode === 'amount' ? 'prepared' : 'bowl'}</span>}
               </div>
             </div>
             <Disclosure summary={<><Calculator className="h-4 w-4" aria-hidden /> How calculated</>} className="mt-1">
@@ -800,7 +839,8 @@ export function LogMealPage() {
                     </li>
                   );
                 })}
-                {!amountIncomplete && <li className="num border-t border-slate-200 pt-2 font-semibold text-slate-900">Total {num(entry.totalKcal)} kcal, shown as {kcal(entry.totalKcal)}</li>}
+                {!amountIncomplete && <li className="num border-t border-slate-200 pt-2 font-semibold text-slate-900">Total {num(entry.totalKcal, 1)} kcal, shown as {entry.kcalEstimated ? 'about ' : ''}{kcal(entry.totalKcal)}</li>}
+                {!amountIncomplete && entry.items.length > 1 && <li className="text-slate-600">Every line is kept at full precision and rounded only when shown, so rounded lines can add up to 1 more or less than the total.</li>}
               </ul>
             </Disclosure>
           </section>
@@ -845,12 +885,14 @@ export function LogMealPage() {
         <button
           type="button"
           className="btn-primary flex-1"
-          disabled={!lines.length || save.isPending || recipeBusy}
+          disabled={(!lines.length && !isBaby) || save.isPending || recipeBusy}
           aria-busy={save.isPending || recipeBusy}
-          onClick={() => (recipeId ? saveRecipe() : submit(unknown > 0))}
+          onClick={() => (!lines.length ? setAddOpen(true) : recipeId ? saveRecipe() : submit(unknown > 0))}
         >
           {save.isPending || recipeBusy
             ? 'Saving…'
+            : !lines.length && isBaby
+              ? 'Add ingredients to continue'
             : recipeId
               ? 'Save changes'
               : editId
@@ -887,7 +929,7 @@ export function LogMealPage() {
         onSave={(l, o) => { touch(); setOverrides(({ [l.raw]: _, ...rest }) => (o ? { ...rest, [l.raw]: o } : rest)); setAllergenSheet(undefined); }}
         onMatchFood={(l) => { setAllergenSheet(undefined); setLineSheet(l); }}
       />
-      <AddIngredientSheet open={addOpen} foods={foods} onClose={() => setAddOpen(false)} onAdd={(t, id) => { addLine(t, id); setAddOpen(false); }} />
+      <AddIngredientSheet open={addOpen} foods={foods} onClose={() => setAddOpen(false)} onAdd={(items) => { items.forEach((i) => addLine(i.text, i.foodId)); setAddOpen(false); }} />
     </div>
   );
 }
@@ -1150,128 +1192,234 @@ function AllergenSheet({
 }
 
 /** Search a food, give an amount, and add it as a line. The typing box stays available for everything else. */
-function AddIngredientSheet({ open, foods, onClose, onAdd }: { open: boolean; foods: Food[]; onClose: () => void; onAdd: (lineText: string, foodId: string) => void }) {
-  const [q, setQ] = useState('');
-  const [food, setFood] = useState<Food>();
-  const [qty, setQty] = useState('1');
-  const [unit, setUnit] = useState<Unit>('tbsp');
-  useEffect(() => {
-    if (open) {
-      setQ('');
-      setFood(undefined);
-      setQty('1');
-    }
-  }, [open]);
-  const results = useMemo(() => {
-    const term = q.trim().toLowerCase();
-    const pool = foods.filter((f) => f.name !== 'Water' || term);
-    if (!term) return [...pool].sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite)).slice(0, 40);
-    return pool
-      .map((f) => ({ f, s: Math.max(...[f.name, ...f.aliases].map((n) => Math.max(matchScore(term, n), n.toLowerCase().includes(term) ? 0.7 : 0))) }))
-      .filter((x) => x.s > 0.2)
-      .sort((a, b) => b.s - a.s)
-      .slice(0, 20)
-      .map((x) => x.f);
-  }, [q, foods]);
-  const units = useMemo<Unit[]>(() => {
-    if (!food) return [];
-    const base: Unit[] = ['tbsp', 'tsp', 'g', 'ml', 'oz', 'cup'];
-    // Spoons are always offered for a weighed food: the weight of one spoon is asked here once, then remembered
-    return [...base, ...COUNT_UNITS].filter((u) => kcalFor(food, 1, u).kcal !== undefined || (!food.noWeightBasis && (u === 'tbsp' || u === 'tsp')));
-  }, [food]);
+type Pick1 = { qty: string; unit: Unit; spoonG: string };
+const STEP: Partial<Record<Unit, number>> = { tbsp: 0.5, tsp: 0.5, g: 5, ml: 10, oz: 0.5, cup: 0.25 };
+const QUICK = [0.25, 0.5, 1, 1.5, 2, 3];
+const isSpoon = (u: Unit) => u === 'tbsp' || u === 'tsp';
+
+/**
+ * Build a meal: pick several foods in one go and set each amount with − and +.
+ * Nothing reaches the meal until "Add" is pressed, and the meal behind this sheet is left as it is.
+ */
+function AddIngredientSheet({ open, foods, onClose, onAdd }: { open: boolean; foods: Food[]; onClose: () => void; onAdd: (items: Array<{ text: string; foodId: string }>) => void }) {
   const qc = useQueryClient();
-  const [spoonG, setSpoonG] = useState('');
+  const { data: recent = [] } = useRecentEntries(14);
+  const [q, setQ] = useState('');
+  const [tab, setTab] = useState<'recent' | 'favorites' | 'all'>('recent');
+  const [sel, setSel] = useState<Record<string, Pick1>>({});
+  const [detail, setDetail] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [addError, setAddError] = useState<string>();
-  const amount = parseAmount(qty);
-  const pick = (f: Food) => {
-    setFood(f);
-    const liquid = foodCategory(f) !== 'solid' && foodPrep(f) !== 'powder';
-    const us = (['tbsp', 'tsp', 'g', 'ml', 'oz', 'cup', ...COUNT_UNITS] as Unit[]).filter((u) => kcalFor(f, 1, u).kcal !== undefined);
-    // Spoons first: this is how most baby food is measured. A food with no spoon conversion falls back to its label's own unit.
-    setUnit(liquid && us.includes('ml') ? 'ml' : f.noWeightBasis && f.perUnit && !us.includes('tbsp') ? f.perUnit.unit : 'tbsp');
-    setQty(liquid ? '30' : '1');
-    setSpoonG('');
-    setAddError(undefined);
+  const [error, setError] = useState<string>();
+
+  // The amount and unit each food was last logged with, newest first
+  const last = useMemo(() => {
+    const m = new Map<string, { qty: number; unit: Unit }>();
+    for (const e of [...recent].sort((a, b) => b.time.localeCompare(a.time))) {
+      if (e.who !== 'baby' || e.kind !== 'meal') continue;
+      for (const it of e.items) if (it.foodId && !m.has(it.foodId)) m.set(it.foodId, { qty: it.qty, unit: it.unit });
+    }
+    return m;
+  }, [recent]);
+  const recentFoods = useMemo(() => [...last.keys()].map((id) => foods.find((f) => f._id === id)).filter((f): f is Food => !!f), [last, foods]);
+
+  useEffect(() => {
+    if (!open) return;
+    setQ('');
+    setSel({});
+    setDetail(undefined);
+    setError(undefined);
+    setTab(recentFoods.length ? 'recent' : 'all');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const unitsFor = (f: Food): Unit[] =>
+    (['tbsp', 'tsp', 'g', 'ml', 'oz', 'cup', ...COUNT_UNITS] as Unit[]).filter((u) => kcalFor(f, 1, u).kcal !== undefined || (!f.noWeightBasis && isSpoon(u)));
+  const needsWeight = (f: Food, u: Unit) => !f.noWeightBasis && isSpoon(u) && kcalFor(f, 1, u).kcal === undefined;
+  const kcalOf = (f: Food, p: Pick1): number | undefined => {
+    const amount = parseAmount(p.qty);
+    if (amount === undefined || !(amount > 0)) return undefined;
+    if (!needsWeight(f, p.unit)) return kcalFor(f, amount, p.unit).kcal;
+    const g = parseAmount(p.spoonG);
+    return g !== undefined && g > 0 ? (amount * g * f.kcalPer100g) / 100 : undefined;
   };
-  const known = food && amount !== undefined ? kcalFor(food, amount, unit) : undefined;
-  const needsWeight = !!food && !food.noWeightBasis && (unit === 'tbsp' || unit === 'tsp') && kcalFor(food, 1, unit).kcal === undefined;
-  const g = parseAmount(spoonG);
-  const cals = needsWeight ? (food && amount !== undefined && g !== undefined && g > 0 ? { kcal: (amount * g * food.kcalPer100g) / 100 } : undefined) : known;
-  const add = async () => {
-    if (!food) return;
-    const line = `${num(amount!, 2)} ${unit} ${food.name}`;
-    if (!needsWeight) return onAdd(line, food._id);
+  const start = (f: Food): Pick1 => {
+    const us = unitsFor(f);
+    const was = last.get(f._id);
+    if (was && us.includes(was.unit)) return { qty: String(was.qty), unit: was.unit, spoonG: '' };
+    const liquid = foodCategory(f) !== 'solid' && foodPrep(f) !== 'powder';
+    // Spoons first: this is how most baby food is measured. A food with no spoon conversion falls back to its label's own unit.
+    const unit: Unit = liquid && us.includes('ml') ? 'ml' : f.noWeightBasis && f.perUnit && !us.includes('tbsp') ? f.perUnit.unit : 'tbsp';
+    return { qty: liquid && unit === 'ml' ? '30' : '1', unit, spoonG: '' };
+  };
+  const add = (f: Food) => {
+    const p = start(f);
+    setSel((s0) => ({ ...s0, [f._id]: p }));
+    // A spoon of a food that only has calories per 100 g: ask its weight straight away
+    setDetail(needsWeight(f, p.unit) ? f._id : undefined);
+    // The keyboard has done its job once a food is picked
+    (document.activeElement as HTMLElement | null)?.blur?.();
+  };
+  const patch = (id: string, change: Partial<Pick1>) => setSel((s0) => ({ ...s0, [id]: { ...s0[id], ...change } }));
+  const drop = (id: string) => {
+    setSel(({ [id]: _, ...rest }) => rest);
+    if (detail === id) setDetail(undefined);
+  };
+  const bump = (f: Food, dir: 1 | -1) => {
+    const p = sel[f._id];
+    const step = STEP[p.unit] ?? 0.5;
+    const next = Math.round(((parseAmount(p.qty) ?? 0) + dir * step) * 100) / 100;
+    if (next <= 0) return drop(f._id);
+    patch(f._id, { qty: String(next) });
+  };
+
+  const list = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    if (term) {
+      return foods
+        .map((f) => ({ f, s: Math.max(...[f.name, ...f.aliases].map((n) => Math.max(matchScore(term, n), n.toLowerCase().includes(term) ? 0.7 : 0))) }))
+        .filter((x) => x.s > 0.2)
+        .sort((a, b) => b.s - a.s)
+        .slice(0, 30)
+        .map((x) => x.f);
+    }
+    const pool = tab === 'recent' ? recentFoods : tab === 'favorites' ? foods.filter((f) => f.favorite) : [...foods].filter((f) => f.name !== 'Water').sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite) || a.name.localeCompare(b.name));
+    // Foods already picked stay in view whichever tab is open
+    const picked = foods.filter((f) => sel[f._id] && !pool.includes(f));
+    return [...picked, ...pool].slice(0, 60);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, tab, foods, recentFoods, Object.keys(sel).join(',')]);
+
+  const chosen = foods.filter((f) => sel[f._id]);
+  const totals = chosen.map((f) => kcalOf(f, sel[f._id]));
+  const ready = chosen.length > 0 && totals.every((k) => k !== undefined);
+  const sum = totals.reduce<number>((a, k) => a + (k ?? 0), 0);
+  const anyEstimate = chosen.some((f) => f.estimated);
+
+  const confirm = async () => {
+    if (!ready || busy) return;
     setBusy(true);
-    setAddError(undefined);
+    setError(undefined);
     try {
-      await apiClient.put(`/foods/${food._id}`, { gramsPer: { ...food.gramsPer, [unit]: g } });
-      await qc.invalidateQueries({ queryKey: keys.foods });
-      onAdd(line, food._id);
+      const weigh = chosen.filter((f) => needsWeight(f, sel[f._id].unit));
+      for (const f of weigh) await apiClient.put(`/foods/${f._id}`, { gramsPer: { ...f.gramsPer, [sel[f._id].unit]: parseAmount(sel[f._id].spoonG) } });
+      if (weigh.length) await qc.invalidateQueries({ queryKey: keys.foods });
+      onAdd(chosen.map((f) => ({ text: `${num(parseAmount(sel[f._id].qty)!, 2)} ${sel[f._id].unit} ${f.name}`, foodId: f._id })));
     } catch (e) {
-      setAddError(getErrorMessage(e));
+      setError(getErrorMessage(e));
     } finally {
       setBusy(false);
     }
   };
+
+  const perLabel = (f: Food) => {
+    const u = sel[f._id]?.unit ?? start(f).unit;
+    const k = kcalFor(f, 1, u).kcal;
+    return k !== undefined ? `${num(k, 1)} kcal / ${unitLabel(u)}` : f.noWeightBasis && f.perUnit ? `${Math.round(f.perUnit.kcal)} kcal / ${unitLabel(f.perUnit.unit)}` : `${Math.round(f.kcalPer100g)} kcal / 100 g`;
+  };
+
   return (
-    <Sheet open={open} onClose={onClose} title={food ? food.name : 'Add an ingredient'}>
-      {!food ? (
-        <div className="flex flex-col gap-3">
-          <label className="relative block">
-            <span className="sr-only">Search your foods</span>
-            <Search className="absolute left-3 top-3.5 h-5 w-5 text-slate-400" aria-hidden />
-            <input data-autofocus className="input pl-10" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your foods" />
-          </label>
-          <ul className="max-h-[max(9rem,min(50dvh,calc(var(--vvh,100dvh)-12rem)))] divide-y divide-slate-100 overflow-y-auto rounded-2xl ring-1 ring-slate-200">
-            {results.map((f) => (
-              <li key={f._id}>
-                <button type="button" onClick={() => pick(f)} className="flex min-h-[48px] w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-slate-100">
-                  <span className="text-[15px]">{f.name}</span>
-                  <span className="num shrink-0 text-[13px] text-slate-600">{f.noWeightBasis && f.perUnit ? `${Math.round(f.perUnit.kcal)} kcal/${unitLabel(f.perUnit.unit)}` : f.gramsPer?.tbsp ? `${Math.round((f.kcalPer100g * f.gramsPer.tbsp) / 100)} kcal/tbsp` : `${Math.round(f.kcalPer100g)} kcal/100 g`}</span>
-                </button>
-              </li>
-            ))}
-            {results.length === 0 && <li className="px-3 py-3 text-sm text-slate-600">Nothing matches “{q}”. Close this and type the line instead: you can add the food from there.</li>}
-          </ul>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="Amount">
-              <input data-autofocus className="input num" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} />
-            </Field>
-            <Field label="Unit">
-              <select className="input px-2" value={unit} onChange={(e) => setUnit(e.target.value as Unit)}>
-                {units.map((u) => (
-                  <option key={u} value={u}>{unitLabel(u)}</option>
-                ))}
-              </select>
-            </Field>
-          </div>
-          {needsWeight && (
-            <div className="flex flex-col gap-1.5 rounded-2xl bg-amber-50 p-3">
-              <label className="text-sm font-semibold text-amber-900" htmlFor="spoon-weight">
-                How much does 1 {unitLabel(unit)} of {food.name.toLowerCase()} weigh?
-              </label>
-              <input id="spoon-weight" className="input num" inputMode="decimal" placeholder="grams" value={spoonG} onChange={(e) => setSpoonG(e.target.value)} />
-              <p className="text-[13px] text-amber-900">Weigh one level spoon on a kitchen scale. This is asked once and remembered for this food.</p>
-            </div>
-          )}
-          <FieldError>{addError}</FieldError>
-          <p className="num text-sm text-slate-700" aria-live="polite">
-            {cals?.kcal !== undefined ? `${kcal(cals.kcal)} kcal for the whole amount` : needsWeight ? `Enter the weight of 1 ${unitLabel(unit)} to see the calories.` : 'Enter an amount'}
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            <button type="button" className="btn-secondary" onClick={() => setFood(undefined)}>
-              Back
+    <Sheet open={open} onClose={onClose} title="Add ingredients" subtitle="Pick as many as you need, then add them together" full>
+      <label className="relative block shrink-0">
+        <span className="sr-only">Search your foods</span>
+        <Search className="absolute left-3 top-3.5 h-5 w-5 text-slate-400" aria-hidden />
+        <input data-autofocus={recentFoods.length ? undefined : true} className="input pl-10" enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your foods" />
+      </label>
+      {!q.trim() && (
+        <div role="radiogroup" aria-label="Which foods to show" className="mt-2 flex shrink-0 gap-1.5">
+          {([['recent', 'Recent'], ['favorites', 'Favourites'], ['all', 'All foods']] as const).map(([v, l]) => (
+            <button key={v} type="button" role="radio" aria-checked={tab === v} className={cn('min-h-[44px] rounded-xl px-3 text-sm font-semibold ring-1', tab === v ? 'bg-primary-600 text-white ring-primary-600' : 'bg-elevated ring-slate-300')} onClick={() => setTab(v)}>
+              {l}
             </button>
-            <button type="button" className="btn-primary" disabled={busy || cals?.kcal === undefined || !(amount! > 0)} onClick={add}>
-              Add to meal
-            </button>
-          </div>
+          ))}
         </div>
       )}
+      <ul data-builder-list className="mt-2 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain pb-2">
+        {list.map((f) => {
+          const p = sel[f._id];
+          const amount = p ? parseAmount(p.qty) : undefined;
+          return (
+            <li key={f._id} className={cn('rounded-2xl ring-1', p ? 'bg-elevated/60 ring-primary-500/60' : 'ring-slate-200')}>
+              <div className="flex min-h-[56px] items-center gap-2 px-3 py-1.5">
+                <div className="min-w-0 flex-1">
+                  <p className="break-words text-[15px] font-medium leading-snug">{f.name}</p>
+                  <p className="num text-[13px] text-slate-600">{perLabel(f)}{f.estimated ? ' · typical value' : ''}</p>
+                </div>
+                {p ? (
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button type="button" aria-label={`Less ${f.name}`} className="icon-btn rounded-xl ring-1 ring-slate-300" onClick={() => bump(f, -1)}>
+                      <Minus className="h-5 w-5" aria-hidden />
+                    </button>
+                    <button type="button" aria-expanded={detail === f._id} aria-label={`${qtyText(amount ?? 0, p.unit)} of ${f.name}. Change the amount`} className="num flex min-h-[44px] min-w-[3.25rem] flex-col items-center justify-center rounded-xl px-1 leading-tight" onClick={() => setDetail(detail === f._id ? undefined : f._id)}>
+                      <span className="text-[15px] font-bold">{p.qty || '–'}</span>
+                      <span className="text-[12px] text-slate-600">{unitLabel(p.unit)}</span>
+                    </button>
+                    <button type="button" aria-label={`More ${f.name}`} className="icon-btn rounded-xl ring-1 ring-slate-300" onClick={() => bump(f, 1)}>
+                      <Plus className="h-5 w-5" aria-hidden />
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" aria-label={`Add ${f.name}`} className="icon-btn shrink-0 rounded-xl bg-primary-600 text-white" onClick={() => add(f)}>
+                    <Plus className="h-5 w-5" aria-hidden />
+                  </button>
+                )}
+              </div>
+              {p && detail === f._id && (
+                <div className="flex flex-col gap-2 border-t border-slate-200 px-3 pb-3 pt-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <Field label="Amount">
+                      <input className="input num h-12" inputMode="decimal" value={p.qty} onChange={(e) => patch(f._id, { qty: e.target.value })} />
+                    </Field>
+                    <Field label="Unit">
+                      <select className="input h-12 px-2" value={p.unit} onChange={(e) => patch(f._id, { unit: e.target.value as Unit })}>
+                        {unitsFor(f).map((u) => (
+                          <option key={u} value={u}>{unitLabel(u)}</option>
+                        ))}
+                      </select>
+                    </Field>
+                  </div>
+                  <div role="group" aria-label="Quick amounts" className="flex flex-wrap gap-1.5">
+                    {QUICK.map((v) => (
+                      <button key={v} type="button" aria-pressed={amount === v} className={cn('num min-h-[44px] min-w-[44px] rounded-xl px-2.5 text-sm font-semibold ring-1', amount === v ? 'bg-primary-600 text-white ring-primary-600' : 'bg-surface ring-slate-300')} onClick={() => patch(f._id, { qty: String(v) })}>
+                        {qtyText(v, 'g').replace(/\s*g$/, '')}
+                      </button>
+                    ))}
+                  </div>
+                  {needsWeight(f, p.unit) && (
+                    <div className="flex flex-col gap-1.5 rounded-2xl bg-amber-50 p-3">
+                      <label className="text-sm font-semibold text-amber-900" htmlFor={`spoon-${f._id}`}>
+                        How much does 1 {unitLabel(p.unit)} of {f.name.toLowerCase()} weigh?
+                      </label>
+                      <input id={`spoon-${f._id}`} data-spoon-weight className="input num" inputMode="decimal" placeholder="grams" value={p.spoonG} onChange={(e) => patch(f._id, { spoonG: e.target.value })} />
+                      <p className="text-[13px] text-amber-900">Weigh one level spoon on a kitchen scale. This is asked once and remembered for this food.</p>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="num text-[13px] text-slate-700" aria-live="polite">{kcalOf(f, p) !== undefined ? `${num(kcalOf(f, p)!, 1)} kcal for this amount` : needsWeight(f, p.unit) ? 'Enter the spoon weight to see the calories.' : 'Enter an amount above 0.'}</p>
+                    <button type="button" className="min-h-[44px] px-1 text-sm font-semibold text-red-700" onClick={() => drop(f._id)}>
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              )}
+            </li>
+          );
+        })}
+        {list.length === 0 && (
+          <li className="px-1 py-3 text-sm text-slate-600">
+            {q.trim() ? `Nothing in your foods matches “${q}”. Close this and use “Paste or type a list” to type it, or add the food from the Foods tab, where you can also search USDA or photograph a label.` : tab === 'recent' ? 'Nothing logged in the last 14 days. Try All foods.' : tab === 'favorites' ? 'No favourites yet. Star a food in the Foods tab.' : 'No foods yet.'}
+          </li>
+        )}
+      </ul>
+      <div className="shrink-0 border-t border-slate-200 pt-2">
+        <FieldError>{error}</FieldError>
+        <div className="flex items-baseline justify-between gap-2 pb-2">
+          <p className="text-[13px] text-slate-600">{chosen.length ? `${chosen.length} ingredient${chosen.length === 1 ? '' : 's'} selected` : 'Tap + to pick a food. Tap its amount to change the unit.'}</p>
+          {chosen.length > 0 && <p className="num text-lg font-bold" aria-live="polite">{ready ? `${anyEstimate ? '~' : ''}${kcal(sum)} kcal` : 'Amount needed'}</p>}
+        </div>
+        <button type="button" className="btn-primary w-full" disabled={!ready || busy} aria-busy={busy} onClick={confirm}>
+          {busy ? 'Adding…' : chosen.length ? `Add ${chosen.length} ingredient${chosen.length === 1 ? '' : 's'}` : 'Add ingredients'}
+        </button>
+      </div>
     </Sheet>
   );
 }

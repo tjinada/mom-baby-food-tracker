@@ -38,11 +38,10 @@ export function QuickLogSheet({ open, onClose }: { open: boolean; onClose: () =>
   const feeding: Option[] = [
     { label: 'Bottle', icon: Milk, tone: 'text-milk', to: `/log/milk?type=${lastBottle}${dq}` },
     { label: 'Nursing', icon: Baby, tone: 'text-milk', to: `/log/milk?type=nursing${dq}` },
-    { label: 'Mixed bowl', icon: Soup, tone: 'text-solid', to: `/log/meal?who=baby${dq}` },
+    { label: 'Solid meal', icon: Soup, tone: 'text-solid', to: `/log/meal?who=baby${dq}` },
     { label: 'Saved meal', icon: Bookmark, tone: 'text-solid', to: '/foods?tab=meals' },
     { label: 'Mom meal', icon: Utensils, tone: 'text-momc', to: `/log/meal?who=mom${dq}` },
     { label: 'Reaction', icon: AlertTriangle, tone: 'text-rx', to: `/log/reaction${dateQuery('?', date)}` },
-    { label: 'Weight', icon: Scale, tone: 'text-milk', to: '/insights?tab=growth&add=1' },
   ];
 
   // The most recent bottle of each kind, and the saved meals used most recently
@@ -61,14 +60,15 @@ export function QuickLogSheet({ open, onClose }: { open: boolean; onClose: () =>
         });
       }
     }
-    for (const m of saved.filter((s) => s.who === 'baby').slice(0, 2)) {
-      out.push({ key: m._id, kind: 'solid', title: m.name, sub: 'Opens the saved meal as a draft', to: `/log/meal?saved=${m._id}${dq}` });
+    const byUse = [...saved].filter((s) => s.who === 'baby').sort((a, b) => (b.lastUsedAt ?? '').localeCompare(a.lastUsedAt ?? ''));
+    for (const m of byUse.slice(0, 2)) {
+      out.push({ key: m._id, kind: 'solid', title: m.name, sub: 'Saved meal · opens a draft', to: `/log/meal?saved=${m._id}${dq}` });
     }
     return out;
   }, [recent, saved, dq]);
 
   return (
-    <Sheet open={open} onClose={onClose} title="What would you like to log?" subtitle={date === localDate() ? undefined : `For ${formatDate(date, { weekday: 'long', month: 'short', day: 'numeric' })}`}>
+    <Sheet open={open} onClose={onClose} title="Quick log" subtitle={date === localDate() ? undefined : `For ${formatDate(date, { weekday: 'long', month: 'short', day: 'numeric' })}`}>
       <div className="flex flex-col gap-4">
         <div className="grid grid-cols-3 gap-2">
           {feeding.map((o) => (
@@ -81,7 +81,14 @@ export function QuickLogSheet({ open, onClose }: { open: boolean; onClose: () =>
 
         {shortcuts.length > 0 && (
           <div className="flex flex-col gap-2">
-            <h3 className="section-title">Recent shortcuts</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="section-title">Recent</h3>
+              {saved.length > 0 && (
+                <button type="button" className="min-h-[44px] px-1 text-sm font-semibold text-primary-700" onClick={() => go('/foods?tab=meals')}>
+                  View all saved meals
+                </button>
+              )}
+            </div>
             <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl ring-1 ring-slate-200">
               {shortcuts.map((s) => (
                 <li key={s.key}>
@@ -98,6 +105,12 @@ export function QuickLogSheet({ open, onClose }: { open: boolean; onClose: () =>
             </ul>
           </div>
         )}
+
+        <button type="button" onClick={() => go('/insights?tab=growth&add=1')} className="flex min-h-[52px] items-center gap-3 border-t border-slate-200 pt-1 text-left text-[15px] font-medium">
+          <Scale className="h-5 w-5 shrink-0 text-milk" aria-hidden />
+          <span className="flex-1">Log weight or length</span>
+          <ChevronRight className="h-5 w-5 shrink-0 text-slate-500" aria-hidden />
+        </button>
       </div>
     </Sheet>
   );
