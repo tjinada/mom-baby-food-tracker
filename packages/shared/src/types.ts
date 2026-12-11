@@ -172,7 +172,15 @@ export interface EntryItem {
   allergensReviewed?: boolean;
   /** True when the person marked this line "not sure". */
   allergensUnsure?: boolean;
+  /**
+   * How sure the tags were when this was logged. checked: a person reviewed them, on this line or on the food.
+   * guessed: worked out from the name only. unsure: the person marked the line "not sure".
+   * Unset on entries logged before this was recorded: their status is not known and is never filled in later.
+   */
+  allergenStatus?: AllergenStatus;
 }
+
+export type AllergenStatus = 'checked' | 'guessed' | 'unsure';
 
 /** A part of a meal with its own "how much was eaten": the bowl, or a bottle given alongside it. */
 export interface ConsumptionGroup {

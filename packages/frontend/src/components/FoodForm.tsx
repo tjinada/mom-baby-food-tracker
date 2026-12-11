@@ -17,6 +17,7 @@ import {
   type FoodCategory,
   type PrepState,
   type Unit,
+  MAX_KCAL_PER_100G,
 } from '@mbft/shared';
 import { apiClient, getErrorMessage, type ApiResponse } from '@/api/client';
 import { keys } from '@/api/hooks';
@@ -160,7 +161,7 @@ export function FoodForm({ food, initial, onSaved, onCancel }: FoodFormProps) {
       per100 = parseAmount(kcal100);
       if (!(per100 !== undefined && per100 >= 0)) return setError('Enter calories per 100 g as a number, 0 or more.');
     }
-    if (per100 > 1000) return setError('That is more than 1000 kcal per 100 g, which no food reaches. Check the numbers.');
+    if (per100 > MAX_KCAL_PER_100G) return setError(`That works out to ${Math.round(per100)} kcal per 100 g. No food has more than about ${MAX_KCAL_PER_100G} (pure fat). Check that the label value is in kcal and not kJ, and that the serving size is right.`);
     if (density.trim() && !(nextDensity !== undefined && nextDensity > 0 && nextDensity <= 3)) return setError('Density must be between 0 and 3 g per ml.');
     const code = barcode.replace(/\D/g, '');
     if (code && (code.length < 6 || code.length > 14)) return setError('A barcode has 6 to 14 digits.');

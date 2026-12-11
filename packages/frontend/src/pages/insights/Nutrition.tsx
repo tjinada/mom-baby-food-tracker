@@ -289,7 +289,7 @@ function Nutrition({
           <p className="eyebrow min-w-0 flex-1">Avg. daily calories</p>
           <Info label="How the average daily calories are worked out">
             {grp(stats.totalKcal)} known logged kcal divided by the {plural(stats.loggedDays, 'day')} with logs, out of {plural(stats.days, 'calendar day')} ({span}).{canToggleToday ? (todayIn ? ' Today is included, and it may not be finished.' : ' Today is left out.') : ''} {plural(stats.missingDays, 'day')} without logs {stats.missingDays === 1 ? 'is a gap' : 'are gaps'}, not counted as zero.
-            {partial ? ` ${plural(stats.partialDays, 'logged day')} ${stats.partialDays === 1 ? 'has' : 'have'} items without calories. Those days count with their known subtotal, so the true figure is higher.` : ' Every logged item in these days has known calories. That does not mean everything eaten was logged.'}
+            {partial ? ` ${plural(stats.partialDays, 'logged day')} ${stats.partialDays === 1 ? 'has' : 'have'} items without calories. Those days count with their known subtotal. How much is missing is not known.` : ' Every logged item in these days has known calories. That does not mean everything eaten was logged.'}
             {est ? ' Some values are typical estimates (for example breast milk), not measurements of your own milk.' : ''}
             {stats.nursingDays > 0 ? ` Nursing at the breast on ${plural(stats.nursingDays, 'day')} adds no calories, because its intake is not measured.` : ''}
           </Info>
@@ -314,7 +314,7 @@ function Nutrition({
             {stats.avgKcalPerSolidMeal === undefined ? '–' : grp(stats.avgKcalPerSolidMeal)} <span className="text-sm font-medium text-slate-600">kcal</span>
           </p>
           <p className="basis-full text-[13px] leading-snug text-slate-600">
-            {stats.avgKcalPerSolidMeal !== undefined ? `${plural(stats.knownSolidMeals, 'meal')} with known calories` : stats.solidMeals > 0 ? 'Not known for these meals' : 'No solid meals logged'}
+            {stats.avgKcalPerSolidMeal !== undefined ? `Solid ingredients only · ${plural(stats.knownSolidMeals, 'meal')} with known calories` : stats.solidMeals > 0 ? 'Not known for these meals' : 'No solid meals logged'}
           </p>
         </div>
       </div>
@@ -437,14 +437,26 @@ function Nutrition({
               {INTAKE.map((s) => {
                 const pct = Math.round((stats.by[s.key] / total) * 100);
                 const name = s.key === 'breast_milk' ? 'Milk' : s.label;
+                // No record of this source is not the same as a measured zero
+                const logged = stats.by[s.key] > 0 || (s.key === 'breast_milk' ? stats.milkMl > 0 : s.key === 'formula' ? stats.formulaMl > 0 : stats.solidMeals > 0);
+                const noneNote: Record<FoodCategory, string> = { breast_milk: stats.nursingSessions > 0 ? 'nursing not measured' : 'no bottle or bowl', formula: 'no bottle or bowl', solid: 'no solid meals' };
                 return (
                   <li key={s.key} className="min-w-0">
-                    <button type="button" onClick={() => pickCategory(s.key)} className="flex min-h-[44px] w-full flex-col items-start justify-center rounded-lg py-1 text-left hover:bg-slate-100" aria-label={`${s.label}: ${pct}% of known logged calories, ${grp(stats.by[s.key])} kcal. Show its trend`}>
+                    <button type="button" onClick={() => pickCategory(s.key)} className="flex min-h-[44px] w-full flex-col items-start justify-center rounded-lg py-1 text-left hover:bg-slate-100" aria-label={logged ? `${s.label}: ${pct}% of known logged calories, ${grp(stats.by[s.key])} kcal. Show its trend` : `${s.label}: none logged in this period. Show its trend`} data-source={s.key}>
                       <span className="flex items-center gap-1 text-xs text-slate-600">
                         <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${s.cls}`} /> {name}
                       </span>
-                      <span className="num text-[17px] font-bold leading-tight">{pct}%</span>
-                      <span className="num text-xs text-slate-600">{grp(stats.by[s.key])} kcal</span>
+                      {logged ? (
+                        <>
+                          <span className="num text-[17px] font-bold leading-tight">{pct}%</span>
+                          <span className="num text-xs text-slate-600">{grp(stats.by[s.key])} kcal</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-[15px] font-bold leading-tight">None logged</span>
+                          <span className="text-xs text-slate-600">{noneNote[s.key]}</span>
+                        </>
+                      )}
                     </button>
                   </li>
                 );
@@ -457,7 +469,7 @@ function Nutrition({
         <div className="flex flex-wrap items-center gap-x-1 text-xs text-slate-600">
           <span className="min-w-0 flex-1">{[est ? 'Includes estimates' : '', partial ? `${plural(stats.unknownItems, 'item')} without calories left out` : '', 'known logged calories'].filter(Boolean).join(' · ')}</span>
           <Info label="About the nutrition breakdown">
-            Shares of the known logged calories for {span}, by ingredient: formula mixed into a bowl counts as formula, once. A share of 0% means no known calories of that kind were logged, not that none was eaten.
+            Shares of the known logged calories for {span}, by ingredient: formula mixed into a bowl counts as formula, once. “None logged” means no record of that kind in this period. It is not a measured zero and does not show that none was eaten.
             {stats.nursingSessions > 0 ? ` Nursing at the breast (${plural(stats.nursingSessions, 'session')}) is not in it, because its intake is not measured.` : ''} Tap a source to see its trend in the chart above.
           </Info>
         </div>

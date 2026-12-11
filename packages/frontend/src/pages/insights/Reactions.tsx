@@ -159,7 +159,7 @@ export function Reactions({ choice, onChoice }: { choice: RangeChoice; onChoice:
                     </div>
                     {open === r._id && (
                       <div className="mt-1 flex flex-col gap-2">
-                        <ExposureTimeline at={r.time} />
+                        <ExposureTimeline at={r.time} linkDays />
                         <p className="text-[13px] text-slate-600">Timing does not establish a cause. Only logged foods and feeds are listed, so something missing here is not proof it was not eaten.</p>
                       </div>
                     )}

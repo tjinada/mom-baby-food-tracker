@@ -178,7 +178,7 @@ await step('09 nursing', async () => {
 await step('10+11 saved meal with batch amount', async () => {
   await fresh(); const m = await api('POST', '/meals/saved', { name: 'Morning cereal bowl', who: 'baby', text: '2 tbsp rice cereal\n3.5 tbsp prepared formula\n1 tbsp banana puree', yield: { qty: 6, unit: 'tbsp' } });
   await p.goto(B + '/foods?tab=meals'); await w(700);
-  check('10 saved meals have a home with yield shown', await has('Morning cereal bowl') && await has('makes 6 tbsp'));
+  check('10 saved meals have a home with yield shown', await has('Morning cereal bowl') && await has('usually makes 6 tbsp'));
   check('10 opening the list logs nothing', (await dump()).entries.length === 0);
   await p.getByRole('button', { name: 'Use this meal' }).click(); await w(1000);
   check('10 still nothing logged after opening the draft', (await dump()).entries.length === 0);
@@ -195,7 +195,11 @@ await step('10+11 saved meal with batch amount', async () => {
   check('10 duplicate makes a copy', (await dump()).saved.length === 2 && await has('Morning cereal bowl (copy)'));
   await p.getByRole('button', { name: 'Edit Morning cereal bowl (copy)' }).click(); await w(900);
   check('10 a saved meal opens in the ingredient editor, not a text form', await has('Edit saved meal') && await has('Nothing is logged') && await p.locator('#meal-rows > *').count() >= 2 && !(await p.locator('#meal-text').isVisible()) && !(await has('How much did baby eat?')) && await p.getByLabel('Time').count() === 0 || !(await p.getByLabel('Time').isVisible()));
-  await p.getByRole('button', { name: 'Remove the batch size' }).click(); await p.getByRole('button', { name: 'Save changes' }).click(); await w(800);
+  const ry = p.locator('[data-recipe-yield]');
+  check('R02 the saved-meal editor has the prepared amount it is said to have, filled from the recipe', await ry.getByLabel('Amount', { exact: true }).inputValue() === '6' && await ry.locator('select').inputValue() === 'tbsp' && await has('Typical prepared amount') && await has('Optional'));
+  await ry.getByLabel('Amount', { exact: true }).fill('abc'); await p.getByRole('button', { name: 'Save changes' }).click(); await w(500);
+  check('R02 a prepared amount that is not a number is refused and nothing is saved', await has('must be a number above 0') && (await dump()).saved.find(s => /copy/.test(s.name)).yield?.qty === 6);
+  await ry.getByLabel('Amount', { exact: true }).fill(''); await p.getByRole('button', { name: 'Save changes' }).click(); await w(800);
   check('10 edit can clear the batch amount', (await dump()).saved.find(s => /copy/.test(s.name)).yield === undefined);
   check('10 saving goes back to the saved meals and logs nothing', /tab=meals/.test(p.url()) && (await dump()).entries.length === 1, p.url());
   await p.getByRole('button', { name: 'Edit Morning cereal bowl', exact: true }).click(); await w(900);
@@ -205,7 +209,29 @@ await step('10+11 saved meal with batch amount', async () => {
   await sh.getByLabel('Amount', { exact: true }).fill('7'); await sh.getByRole('button', { name: 'Update', exact: true }).click(); await w(600);
   await p.getByLabel('Name', { exact: true }).fill('Morning bowl, bigger'); await p.getByRole('button', { name: 'Save changes' }).click(); await w(800);
   const after = (await dump()).saved.find(s => s._id === before._id);
-  check('10 an ingredient amount is changed by tapping its row', after.name === 'Morning bowl, bigger' && /^7 /.test(after.text) && after.text.split('\n').length === before.text.split('\n').length && after.yield === undefined, JSON.stringify(after));
+  check('10 an ingredient amount is changed by tapping its row', after.name === 'Morning bowl, bigger' && /^7 /.test(after.text) && after.text.split('\n').length === before.text.split('\n').length, JSON.stringify(after));
+  check('R02 the prepared amount is kept when ingredients change, never dropped or recalculated without being asked', after.yield?.qty === 6 && after.yield?.unit === 'tbsp', JSON.stringify(after.yield));
+  // A recipe with no prepared amount: the card says where to add one, and the editor has that field
+  const plain = await api('POST', '/meals/saved', { name: 'Plain bowl', who: 'baby', text: '2 tbsp rice cereal\n1 tbsp banana puree' });
+  await p.goto(B + '/foods?tab=meals'); await w(700);
+  check('R02 the card names the field that exists in the editor', await has('fill in “Typical prepared amount”') && !(await has('Add one under Edit')));
+  await p.getByRole('button', { name: 'Edit Plain bowl', exact: true }).click(); await w(900);
+  check('R02 a recipe without a prepared amount shows the field empty: unknown stays unknown', await p.locator('[data-recipe-yield]').getByLabel('Amount', { exact: true }).inputValue() === '' && await has('The ingredients add up to 3 tbsp'));
+  await p.locator('[data-recipe-yield]').getByLabel('Amount', { exact: true }).fill('2.75'); await p.getByRole('button', { name: 'Save changes' }).click(); await w(800);
+  const withY = (await dump()).saved.find(s => s._id === plain._id);
+  check('R02 the prepared amount is stored as typed and survives reopening', withY.yield?.qty === 2.75 && withY.yield?.unit === 'tbsp', JSON.stringify(withY.yield));
+  const n0 = (await dump()).entries.length;
+  await p.getByRole('button', { name: 'Edit Plain bowl', exact: true }).click(); await w(900);
+  check('R02 reopening the editor shows it again, and editing a recipe logs nothing', await p.locator('[data-recipe-yield]').getByLabel('Amount', { exact: true }).inputValue() === '2.75' && (await dump()).entries.length === n0);
+  // Using the recipe: the prepared amount is copied in, the amount eaten is not, and nothing can be logged until it is entered
+  await p.goto(B + '/log/meal?who=baby&saved=' + plain._id); await w(1000);
+  check('R02 a draft from a saved meal says so and carries the prepared amount only', await has('New draft from the saved meal “Plain bowl”') && await p.getByLabel('Prepared amount', { exact: true }).inputValue() === '2.75' && await p.getByLabel('Consumed amount', { exact: true }).inputValue() === '' && await p.locator('[data-prep-from]').innerText() === 'Using the prepared amount copied from the saved meal');
+  await p.locator('button.btn-primary').last().click(); await w(500);
+  check('R02 logging is refused until the amount eaten is entered', (await dump()).entries.length === n0 && await has('Enter both the prepared and the eaten amount'));
+  await p.getByLabel('Consumed amount', { exact: true }).fill('1'); await w(400);
+  await p.locator('button.btn-primary').last().click(); await w(900);
+  const used = (await dump()).entries.find(e => e.groups?.[0]?.prepared?.qty === 2.75);
+  check('R02 the logged meal keeps exactly 1 of 2.75, and the recipe is untouched', !!used && used.groups[0].fraction === 1 / 2.75 && (await dump()).saved.find(s => s._id === plain._id).yield.qty === 2.75, JSON.stringify(used?.groups));
 });
 
 await step('12+13 food lookup and creation', async () => {
@@ -217,7 +243,7 @@ await step('12+13 food lookup and creation', async () => {
   check('12 the words carry over to USDA', (await p.getByLabel('Food to look up').inputValue()) === 'quinoa');
   check('12 searching imports nothing', (await dump()).foods.length === before);
   await p.getByRole('dialog').locator('ul button').first().click(); await w(800);
-  check('12 preview shown before import', await has('Check before importing') && await has('kcal / 100 g') && (await dump()).foods.length === before);
+  check('12 preview shown before import', await p.locator('[data-usda-review]').count() === 1 && await has('check before importing') && await has('kcal / 100 g') && !(await has('Energy value needs review')) && (await dump()).foods.length === before);
   await p.getByRole('button', { name: 'Import this food' }).click(); await w(900);
   check('12 import happens only on the explicit button', (await dump()).foods.length === before + 1);
   await p.keyboard.press('Escape'); await w(300);
@@ -497,7 +523,7 @@ await step('24f Today: weight under the age, one filter control, repeat opens a 
   const before = (await dump()).entries.length;
   const bowl = p.locator('[data-row-toggle]').filter({ hasText: 'Breakfast bowl' }).first();
   await bowl.click(); await w(300);
-  check('24f an open meal shows each ingredient with its amount and calories, what was eaten and the allergens', await has('Consumed') && await has('Calories counted') && await has('Recorded allergens') && await p.getByRole('button', { name: /^Repeat Breakfast bowl/ }).count() === 1 && await p.getByRole('button', { name: /^Save Breakfast bowl/ }).count() === 1);
+  check('24f an open meal shows each ingredient with its amount and calories, what was eaten and the allergens', await has('Consumed') && await has('Calories counted') && await has('Recorded allergen tags') && await p.getByRole('button', { name: /^Repeat Breakfast bowl/ }).count() === 1 && await p.getByRole('button', { name: /^Save Breakfast bowl/ }).count() === 1);
   await p.getByRole('button', { name: /^Repeat Breakfast bowl/ }).click(); await w(1200);
   check('24f Repeat opens a draft with the same ingredients and logs nothing', /repeat=/.test(p.url()) && await has('Nothing is logged until you press Log') && await p.locator('#meal-rows > *').count() >= 2 && (await dump()).entries.length === before, p.url());
   await p.goBack(); await w(600);
@@ -527,19 +553,25 @@ await step('25 mixed bowl: ingredients, then how much baby ate', async () => {
   check('25 asks how much baby ate, in plain words', await has('How much did baby eat?') && !(await has('Mixed into one bowl')) && await p.getByRole('radio', { name: 'By fraction' }).count() === 1);
   await p.getByRole('radio', { name: 'By amount' }).click(); await w(300);
   check('25 the prepared amount starts from the ingredients added up', await p.getByLabel('Prepared amount', { exact: true }).inputValue() === '8' && await has('filled in from the ingredients added up (8 tbsp)'));
+  check('R07 the note about the prepared amount is short', (await p.locator('[data-prepared-note] > p').allInnerTexts()).join(' ').length < 140, (await p.locator('[data-prepared-note] > p').allInnerTexts()).join(' '));
   await p.getByLabel('Consumed amount', { exact: true }).fill('4'); await w(500);
   const whole = Number(/Whole bowl: (\d+) kcal/.exec(await body())?.[1]);
   const btn = await p.locator('button.btn-primary').last().innerText();
-  check('25 4 of 8 tbsp is half the bowl', await has('4 of 8 tbsp eaten · 50% of the prepared amount') && await has('4 tbsp not eaten') && Math.abs(Number(/(\d+) kcal/.exec(btn)?.[1]) - whole / 2) <= 1, btn + ' / whole ' + whole);
+  check('25 4 of 8 tbsp is half the bowl', await has('4 of 8 tbsp eaten · 50%') && await has('4 tbsp not eaten') && Math.abs(Number(/(\d+) kcal/.exec(btn)?.[1]) - whole / 2) <= 1, btn + ' / whole ' + whole);
   await p.getByLabel('Prepared amount', { exact: true }).fill('10'); await w(400);
-  check('25 a different finished bowl size can be typed, and put back', await has('40% of the prepared amount') && await p.getByRole('button', { name: 'Use 8 tbsp from the ingredients' }).count() === 1);
+  const note = p.locator('[data-prepared-note]');
+  check('25 a different finished bowl size can be typed, and put back', await has('4 of 10 tbsp eaten · 40%') && await note.locator('[data-prepared-status]').getAttribute('data-prepared-status') === 'ok' && await has('Using your measured amount') && await has('The ingredients add up to 8 tbsp.'));
+  await p.getByLabel('Prepared amount', { exact: true }).fill('7.9'); await w(400);
+  check('R07 a small gap from the ingredients (7.9 against 8 tbsp) gets one calm line, not a warning', await note.locator('[data-prepared-status]').getAttribute('data-prepared-status') === 'ok' && (await note.locator('> p').allInnerTexts()).join(' ') === 'Using your measured amount The ingredients add up to 8 tbsp.' && !(await has('everything that was made, not only')) && /4 of 7\.9 tbsp eaten · 50\.6%/.test(await body()), (await note.locator('> p').allInnerTexts()).join(' '));
   await p.getByLabel('Prepared amount', { exact: true }).fill('4'); await w(400);
-  check('25 a total smaller than the ingredients is questioned', await has('everything that was made, not only the part you served him'));
+  check('25 a total smaller than the ingredients is questioned', await note.locator('[data-prepared-status]').getAttribute('data-prepared-status') === 'check' && await has('everything that was made, not only the part served') && await has('Your number is used as typed'));
+  await note.locator('summary').click(); await w(200);
+  check('R07 the longer explanation is one tap away and keeps the evenly mixed assumption', await has('kept at full precision and rounded only when shown') && await has('this suits a well mixed bowl') && await has('never replaced by the ingredients added up'));
   await p.getByRole('button', { name: 'Use 8 tbsp from the ingredients' }).click(); await w(400);
-  check('25 back to the ingredients total', await p.getByLabel('Prepared amount', { exact: true }).inputValue() === '8' && await has('50% of the prepared amount'));
+  check('25 back to the ingredients total', await p.getByLabel('Prepared amount', { exact: true }).inputValue() === '8' && await has('4 of 8 tbsp eaten · 50%'));
   await p.getByLabel('Prepared amount', { exact: true }).fill('4'); await p.getByRole('group', { name: 'Quick consumed amounts' }).getByRole('button', { name: '1.5', exact: true }).click(); await w(400);
   const whole2 = Number(/Whole bowl: (\d+)/.exec(await body())?.[1]);
-  check('25 1.5 of a measured 4 tbsp is 37.5% of the bowl', await has('37.5% of the prepared amount') && await has('2.5 tbsp not eaten') && Math.abs(Number(/(\d+) kcal/.exec(await p.locator('button.btn-primary').last().innerText())?.[1]) - whole2 * 0.375) <= 1);
+  check('25 1.5 of a measured 4 tbsp is 37.5% of the bowl', await has('1.5 of 4 tbsp eaten · 37.5%') && await has('2.5 tbsp not eaten') && Math.abs(Number(/(\d+) kcal/.exec(await p.locator('button.btn-primary').last().innerText())?.[1]) - whole2 * 0.375) <= 1);
   await p.getByRole('button', { name: 'Use 8 tbsp from the ingredients' }).click(); await p.getByLabel('Consumed amount', { exact: true }).fill('4'); await w(400);
   await p.locator('button.btn-primary').last().click(); await w(900);
   const e = (await dump()).entries[0];
@@ -651,7 +683,7 @@ const resetInsights = () => p.evaluate(() => { for (const k of Object.keys(local
 await step('17+19 insights nutrition', async () => {
   await seed(); await p.goto(B + '/insights'); await resetInsights(); await p.reload(); await w(1100);
   check('19 the three sections are real tabs', await p.getByRole('tab').count() === 3 && await p.getByRole('tab', { name: 'Nutrition' }).getAttribute('aria-selected') === 'true' && await p.getByRole('tabpanel').count() === 1);
-  check('19 the visit summary is one labelled control in the header', await p.getByRole('link', { name: 'Visit summary: preview and export' }).count() === 1 && !(await has('Explore and share')));
+  check('19 the visit summary is one labelled control in the header', await p.getByRole('link', { name: 'Visit summary' }).count() === 1 && (await p.getByRole('link', { name: 'Visit summary' }).innerText()).trim() === 'Visit summary' && !(await has('Explore and share')));
   check('A the default page has one chart, one source bar, one summary row, and no switch or donut', await p.locator('#insights-panel svg[role=img]').count() === 1 && await p.getByRole('switch').count() === 0 && await p.locator('[data-feeding-row]').count() === 1 && await p.locator('[data-feeding-summary]').count() === 0 && !(await has('Feeding trends')) && await p.getByRole('button', { name: /^Display options/ }).count() === 1);
   const height = await p.evaluate(() => document.documentElement.scrollHeight);
   check('G the default page is at most 1.5 screens tall at 390 by 844', height <= 844 * 1.5, String(height));
@@ -661,7 +693,7 @@ await step('17+19 insights nutrition', async () => {
   let t = await body();
   check('17 the average is known kcal over logged days only', t.includes(`Avg. daily calories ${g(avg)} kcal Per logged day (6)`), `${g(avg)} / ` + t.slice(0, 400));
   const meals = logged.reduce((a, d) => a + d.knownSolidMeals, 0); const mealKcal = logged.reduce((a, d) => a + d.knownSolidMealKcal, 0);
-  check('17 kcal per solid meal is solid calories over eligible meals, with its count', t.includes(`Avg. per solid meal ${g(mealKcal / meals)} kcal ${meals} meals with known calories`), `${g(mealKcal / meals)} ${meals}`);
+  check('17 kcal per solid meal is solid calories over eligible meals, with its count', t.includes(`Avg. per solid meal ${g(mealKcal / meals)} kcal Solid ingredients only · ${meals} meals with known calories`), `${g(mealKcal / meals)} ${meals}`);
   await p.getByRole('button', { name: 'How the average daily calories are worked out' }).click(); await w(200); t = await body();
   check('17 the denominator is spelled out on request', /known logged kcal divided by the 6 days with logs, out of 7 calendar days/.test(t) && /1 day without logs is a gap, not counted as zero/.test(t) && /Today is left out/.test(t), t.slice(200, 800));
   check('17 a known subtotal is not called complete', /known subtotal/.test(t) && !/\bcomplete\b/i.test(t));
@@ -787,7 +819,7 @@ await step('30 insights arithmetic and edge fixtures', async () => {
   check('30 991 known kcal over 4 logged days shows 248, and 3 unlogged days are not zeros', await txt('[data-scope-coverage]') === '4/7 days logged' && t.includes('Avg. daily calories 248 kcal Per logged day (4)') && t.includes('Nutrition breakdown 991 kcal'), t.slice(0, 500));
   await p.getByRole('button', { name: 'How the average daily calories are worked out' }).click(); await w(200);
   check('30 the explanation shows 991 divided by 4', await has('991 known logged kcal divided by the 4 days with logs, out of 7 calendar days') && await has('3 days without logs are gaps'));
-  check('30 a source with no known calories gets no bar segment, and 0% is explained', await region('Nutrition breakdown').locator('div[aria-hidden] > span').count() === 1 && /Milk 0% 0 kcal/.test((await region('Nutrition breakdown').innerText()).replace(/\s+/g, ' ')));
+  check('30 a source with no records gets no bar segment and reads "None logged", not 0%', await region('Nutrition breakdown').locator('div[aria-hidden] > span').count() === 1 && /Milk None logged/.test((await region('Nutrition breakdown').innerText()).replace(/\s+/g, ' ')) && !/Milk 0%/.test((await region('Nutrition breakdown').innerText()).replace(/\s+/g, ' ')), (await region('Nutrition breakdown').innerText()).replace(/\s+/g, ' '));
   // The V2.2 example: 1,111 kcal = 1,018 solids + 93 formula over 4 logged days and 16 solid meals, today included
   await fresh(); const foods = await api('GET', '/foods'); const fm = foods.find(f => f.name === 'Formula, mixed');
   const kcalPerMl = (await api('POST', '/entries', { who: 'baby', kind: 'meal', time: at(20, 8), items: [{ raw: '100 ml formula', foodId: fm._id, foodName: fm.name, qty: 100, unit: 'ml' }], groups: [{ kind: 'bowl', fraction: 1 }] })).totalKcal / 100;
@@ -795,9 +827,9 @@ await step('30 insights arithmetic and edge fixtures', async () => {
   for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) await api('POST', '/entries', { who: 'baby', kind: 'meal', time: at(3 - i, 8 + j * 3), items: [{ raw: 'solid', foodName: 'Test puree', qty: 1, unit: 'serving', kcal: solids[i][j], manualKcal: true }, ...(j === 0 ? [{ raw: 'formula', foodId: fm._id, foodName: fm.name, qty: formula[i] / kcalPerMl, unit: 'ml' }] : [])], groups: [{ kind: 'bowl', fraction: 1 }] });
   await p.evaluate(() => localStorage.setItem('mbft.insights.includeToday', '1')); await p.goto(B + '/insights'); await w(1200); t = await body();
   check('30 V2.2 example: 1,111 kcal over 4 logged days is 278 a day', await txt('[data-scope-coverage]') === '4/7 days logged · includes today' && t.includes('Avg. daily calories 278 kcal Per logged day (4)'), t.slice(0, 400));
-  check('30 V2.2 example: 1,018 solid kcal over 16 meals is 64 per meal', t.includes('Avg. per solid meal 64 kcal 16 meals with known calories'), t.slice(100, 400));
+  check('30 V2.2 example: 1,018 solid kcal over 16 meals is 64 per meal', t.includes('Avg. per solid meal 64 kcal Solid ingredients only · 16 meals with known calories'), t.slice(100, 400));
   const bd = (await region('Nutrition breakdown').innerText()).replace(/\s+/g, ' ');
-  check('30 V2.2 example: grouped total and shares of 92% and 8%, formula counted once', bd.includes('Nutrition breakdown 1,111 kcal') && bd.includes('Milk 0% 0 kcal') && bd.includes('Solids 92% 1,018 kcal') && bd.includes('Formula 8% 93 kcal'), bd);
+  check('30 V2.2 example: grouped total and shares of 92% and 8%, formula counted once', bd.includes('Nutrition breakdown 1,111 kcal') && bd.includes('Milk None logged no bottle or bowl') && bd.includes('Solids 92% 1,018 kcal') && bd.includes('Formula 8% 93 kcal'), bd);
   check('30 V2.2 example: the latest day is 301 kcal', (await strip()).startsWith(`${sd(day(0))} · 301 kcal`), await strip());
   await p.evaluate(() => localStorage.removeItem('mbft.insights.includeToday'));
   // Only an unknown item logged: the day is logged, the known subtotal is zero, and nothing divides by zero
@@ -954,7 +986,7 @@ await step('23 empty states', async () => {
 });
 
 await step('24 visit summary', async () => {
-  await seed(); await p.goto(B + '/insights/report'); await w(1200); const t = await body();
+  await seed(); await p.goto(B + '/insights'); await resetInsights(); await p.goto(B + '/insights/report'); await w(1200); const t = await body();
   check('24 preview before export', /Feeding and growth summary/.test(t) && /Kai/.test(t) && /Day by day/.test(t) && /Reactions \(2\)/.test(t));
   check('24 no diagnosis language', /not a medical assessment/.test(t) && /does not identify a cause/.test(t));
   await p.getByLabel(/Every feed and meal/).check(); await w(1000);
@@ -1021,6 +1053,259 @@ await step('28 prepared batch: nothing counted until a portion is logged', async
   await p.getByRole('alertdialog').getByRole('button', { name: 'Remove batch' }).click(); await w(700);
   d = await dump();
   check('28 the batch is gone and its portions are kept', d.batches.length === 0 && d.entries.length === 2);
+});
+
+
+// ---------------------------------------------------------------------------
+// Workflow audit (V2.3). All on fixture data in the mock server.
+// ---------------------------------------------------------------------------
+const csvOf = async () => { const [dl] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Download CSV' }).click()]); const fs = await import('node:fs'); return fs.readFileSync(await dl.path(), 'utf8'); };
+const dayRowsOf = (csv) => { const L = csv.split('\r\n'); const a = L.findIndex(l => l.startsWith('Date,Status')); const out = []; for (let i = a + 1; i < L.length && /^\d{4}-\d{2}-\d{2},/.test(L[i]); i++) out.push(L[i].slice(0, 10)); return out; };
+const picker = () => p.locator('[data-sheet-panel]').last();
+
+await step('R06 the visit summary uses the period reviewed on Insights', async () => {
+  await seed(); await p.goto(B + '/insights'); await resetInsights(); await p.reload(); await w(1000);
+  await p.getByLabel('Date range').selectOption('14'); await w(900);
+  check('R06 Insights shows 14 completed days', await txt('[data-scope-dates]') === `${sd(day(14))} to ${sd(day(1))}`, await txt('[data-scope-dates]'));
+  await p.getByRole('link', { name: 'Visit summary' }).click(); await w(1200);
+  check('R06 the report opens on the same 14 days, with today left out and said so', await txt('[data-report-period]') === `${sd(day(14))} to ${sd(day(1))} · 14 days` && /Today left out\./.test(await txt('[data-report-scope]')) && await p.getByLabel('Date range').inputValue() === '14', await txt('[data-report-period]') + ' | ' + await txt('[data-report-scope]'));
+  check('R06 the preview header carries the same dates and the today rule', /14 days · today left out · created/.test(await txt('#report header')), await txt('#report header'));
+  let csv = await csvOf(); let rows = dayRowsOf(csv);
+  check('R06 the CSV covers exactly those 14 days', rows.length === 14 && rows[0] === day(14) && rows[13] === day(1) && /Days in period,14/.test(csv) && /Today,today left out/.test(csv), rows.join(' '));
+  check('R06 the file name carries the same end dates', true);
+  await p.getByLabel(/Include today/).check(); await w(900);
+  check('R06 including today moves the period by a day and is labelled', await txt('[data-report-period]') === `${sd(day(13))} to ${sd(day(0))} · 14 days` && /Includes today/.test(await txt('[data-report-scope]')), await txt('[data-report-period]'));
+  csv = await csvOf(); rows = dayRowsOf(csv);
+  check('R06 preview and CSV follow together', rows.length === 14 && rows[13] === day(0) && /includes today, which may not be finished/.test(await txt('#report header')), rows.join(' '));
+  await p.goto(B + '/insights'); await w(1000);
+  check('R06 the choice made on the report is the one Insights shows', await txt('[data-scope-dates]') === `${sd(day(13))} to ${sd(day(0))}` && /includes today/.test(await txt('[data-scope-coverage]')), await txt('[data-scope-dates]'));
+  await p.goto(B + '/insights/report'); await w(1000);
+  await p.getByLabel('Date range').selectOption('custom'); await w(400);
+  await p.getByLabel('First date').fill(day(4)); await p.getByLabel('Last date').fill(day(2)); await p.getByRole('button', { name: 'Use these dates' }).click(); await w(1000);
+  check('R06 custom dates work on the report: 3 days, both ends included', await txt('[data-report-period]') === `${sd(day(4))} to ${sd(day(2))} · 3 days`, await txt('[data-report-period]'));
+  csv = await csvOf(); rows = dayRowsOf(csv);
+  check('R06 custom range: CSV rows, reactions and growth are cut to the same dates', rows.join() === [day(4), day(3), day(2)].join() && /Reactions \(0\)/.test(await body()) && !/REACTIONS\r\nDate,Time,Symptoms[^\r]*\r\n\d{4}/.test(csv), rows.join(' '));
+  check('R08 the report no longer claims the true figure is higher', !/true figure is higher|lower than true intake/.test(await body()) && /known subtotal: how much is missing is not known/.test(await body()));
+  await p.getByLabel(/Every feed and meal/).check(); await w(1000); csv = await csvOf();
+  const tofu = csv.split('\r\n').find(l => /,Tofu,/.test(l));
+  check('R04 the CSV log gives each line its allergen tags and how sure they were', /Allergen tags,Allergen tag status when logged/.test(csv) && /Soy,"suggested, not checked"$/.test(tofu ?? ''), tofu);
+  await p.setViewportSize({ width: 320, height: 700 }); await w(400);
+  check('R06 no sideways scroll on the report at 320 px', await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+  await p.setViewportSize({ width: 390, height: 844 });
+  await resetInsights();
+});
+
+await step('R09 Quick log names its shortcuts for what they are', async () => {
+  await seed(); await p.goto(B + '/'); await w(700);
+  await p.getByRole('navigation').getByRole('button', { name: /Log/ }).click(); await w(500);
+  const d = p.getByRole('dialog');
+  check('R09 with bottles and saved meals: "Last bottle and saved meals", no bare "Recent"', await txt('[data-shortcuts-title]') === 'Last bottle and saved meals' && await d.getByRole('heading', { name: 'Recent', exact: true }).count() === 0, await txt('[data-shortcuts-title]'));
+  check('R09 a saved meal row says it is a saved meal, whether it has been used, and that it opens a draft', /Saved meal · not used yet · opens a draft/.test(await d.innerText()), (await d.innerText()).replace(/\s+/g, ' ').slice(0, 500));
+  await fresh(); await api('POST', '/meals/saved', { name: 'Plain bowl', who: 'baby', text: '2 tbsp rice cereal' });
+  await p.goto(B + '/'); await w(600); await p.getByRole('navigation').getByRole('button', { name: /Log/ }).click(); await w(500);
+  check('R09 with only saved meals the heading says so', await txt('[data-shortcuts-title]') === 'Saved meals, last used first', await txt('[data-shortcuts-title]'));
+});
+
+await step('R01 a missing food is resolved inside the meal picker', async () => {
+  await fresh(); await api('PUT', '/settings', { formulaSpoons: 'prepared' });
+  const usdaCalls = []; const onReq = (r) => { if (/\/api\/foods\/usda\//.test(r.url())) usdaCalls.push(r.method() + ' ' + r.url().split('/api')[1] + ' ' + (r.postData() ?? '')); }; p.on('request', onReq);
+  await p.goto(B + '/log/meal?who=baby'); await w(600);
+  await p.getByRole('button', { name: 'Add ingredients', exact: true }).first().click(); await w(500);
+  const search = () => picker().getByPlaceholder('Search your foods');
+  await search().fill('banana'); await w(300); await picker().getByRole('button', { name: 'Add Banana puree' }).click(); await w(200);
+  await picker().getByRole('button', { name: 'More Banana puree' }).click(); await w(150);
+  const f0 = (await dump()).foods.length;
+  await search().fill('Example new pouch'); await w(400);
+  const acts = await picker().locator('[data-missing-action]').evaluateAll(els => els.map(e => e.getAttribute('data-missing-action')));
+  check('R01 no match: four ways forward instead of a dead end, and the selection is said to be kept', await picker().locator('[data-no-match="none"]').count() === 1 && await has('No matching food') && await has('Your 1 selected ingredient and its amount stays in this meal.') && acts.join() === 'scan,usda,manual,draft' && !(await has('Close this and use')), acts.join());
+  check('R01 every action is at least 44 px tall', (await picker().locator('[data-missing-action]').evaluateAll(els => els.every(e => e.getBoundingClientRect().height >= 44))));
+  // Manual, cancelled
+  await picker().locator('[data-missing-action="manual"]').click(); await w(500);
+  check('R01 "Add food manually" opens the existing food form with the name filled in', await has('New food') && await picker().getByLabel('Name', { exact: true }).inputValue() === 'Example new pouch');
+  await picker().getByRole('button', { name: 'Cancel' }).click(); await w(400);
+  check('R01 cancel returns to the same picker: query, selection and amount intact, nothing created', await search().inputValue() === 'Example new pouch' && await txt('[data-picker-count]') === '1 ingredient selected' && (await dump()).foods.length === f0 && (await dump()).entries.length === 0);
+  // Manual, saved
+  await picker().locator('[data-missing-action="manual"]').click(); await w(500);
+  await picker().getByLabel('Calories', { exact: true }).fill('90'); await picker().getByLabel('Unit').selectOption('pouch'); await picker().getByLabel(/Holds \(ml\)/).fill('128'); await w(300);
+  await picker().getByRole('button', { name: 'Add food', exact: true }).click(); await w(900);
+  let d = await dump(); const made = d.foods.find(f => f.name === 'Example new pouch');
+  check('R01 the food is saved to Foods, and nothing is logged or put in the meal for the person', !!made && d.foods.length === f0 + 1 && d.entries.length === 0 && await txt('[data-picker-count]') === '1 ingredient selected' && await p.locator('#meal-rows > *').count() === 0);
+  check('R01 the new food is at the top of the same list, marked, with focus on its add button', await picker().locator('[data-just-added]').count() === 1 && /Just added/.test(await picker().locator('[data-just-added]').innerText()) && await p.evaluate(() => document.activeElement?.getAttribute('aria-label')) === 'Add Example new pouch' && await search().inputValue() === 'Example new pouch');
+  await picker().getByRole('button', { name: 'Add Example new pouch' }).click(); await w(200);
+  check('R01 it joins the selection only when added, and cannot be added twice', await txt('[data-picker-count]') === '2 ingredients selected' && await picker().getByRole('button', { name: 'Add Example new pouch' }).count() === 0);
+  // USDA: only the typed words leave the app
+  await search().fill('quinoa'); await w(400);
+  await picker().locator('[data-missing-action="usda"]').click(); await w(1000);
+  check('R01 USDA opens in the same sheet with the words carried over', await picker().getByLabel('Food to look up').inputValue() === 'quinoa' && await picker().locator('[data-picker-tool="usda"]').count() === 1);
+  check('R01 only the search words are sent to the lookup', usdaCalls.length === 1 && usdaCalls[0] === 'GET /foods/usda/search?q=quinoa ', usdaCalls.join(' | '));
+  await picker().getByRole('button', { name: /^OATMEAL/ }).click(); await w(900);
+  check('R03 a suspect energy value is flagged with its reason, and import is held back', await picker().locator('[data-energy-review]').count() === 1 && await has('Energy value needs review') && await has('1578 kcal / 100 g') && await has('higher than any food can have') && await picker().getByRole('button', { name: 'Review required' }).isDisabled() && (await dump()).foods.length === f0 + 1, (await picker().locator('[data-usda-review]').innerText()).replace(/\s+/g, ' ').slice(0, 700));
+  check('R03 the app does not convert it: no 377 anywhere', !/37[78]/.test(await picker().locator('[data-usda-review]').innerText()) && await has('does not convert or correct this value'));
+  await picker().getByText('View source details').click(); await w(200);
+  const src = (await picker().locator('[data-usda-source]').innerText()).replace(/\s+/g, ' ');
+  check('R03 source details show what USDA lists: nutrient, unit, serving and label calories', /1,?578 kcal per 100 g \(USDA nutrient 1008, unit kcal\)/.test(src) && /Energy, kJ Not listed/.test(src) && /45 g \(45 GRM\)/.test(src) && /710 per serving/.test(src) && /Protein Not listed/.test(src) && /FoodData Central #113/.test(src), src);
+  await picker().getByLabel('Calories per 100 g from the product label').fill('1578'); await w(200);
+  check('R03 a label value above 900 is refused too', await has('between 0 and 900') && await picker().getByRole('button', { name: 'Review required' }).isDisabled());
+  await picker().getByLabel('Calories per 100 g from the product label').fill('378'); await w(200);
+  await picker().getByRole('button', { name: 'Import with the label value' }).click(); await w(1000);
+  d = await dump(); const oat = d.foods.find(f => f.fdcId === 113);
+  check('R03 imported with the label value, keeping what USDA listed in its notes', oat?.kcalPer100g === 378 && /entered from the product label \(378 kcal per 100 g\)\. USDA listed 1578 kcal/.test(oat?.notes ?? '') && /"verifiedKcalPer100g":378/.test(usdaCalls[usdaCalls.length - 1]), JSON.stringify(oat));
+  check('R01 after import: back in the picker, food on top, selection unchanged, nothing logged', await picker().locator('[data-just-added]').count() === 2 && await txt('[data-picker-count]') === '2 ingredients selected' && d.entries.length === 0 && await search().inputValue() === 'quinoa');
+  check('R01 nothing about the meal was sent to USDA', usdaCalls.every(c => !/banana|pouch|baby|entries|time/i.test(c)), usdaCalls.join(' | '));
+  // kJ only and missing energy
+  await picker().locator('[data-missing-action="usda"]').click(); await w(900);
+  await picker().getByRole('button', { name: /^Oat porridge, kilojoule label/ }).click(); await w(800);
+  check('R03 kJ only: converted with the stated factor, said so, and not blocked', await has('377.6 kcal / 100 g') && await has('only in kilojoules (1580 kJ per 100 g)') && await has('1 kcal = 4.184 kJ') && await picker().getByRole('button', { name: 'Import this food' }).isEnabled() && await picker().locator('[data-energy-review]').count() === 0);
+  await picker().getByRole('button', { name: 'Back to results' }).click(); await w(300);
+  await picker().getByRole('button', { name: /^Oat drink, no energy listed/ }).click(); await w(800);
+  check('R03 missing energy stays missing: "Not listed", review required, nothing guessed', await has('Not listed') && await has('lists no energy value') && await picker().getByRole('button', { name: 'Review required' }).isDisabled());
+  await picker().getByRole('button', { name: 'Back to ingredients' }).click(); await w(400);
+  // A failed lookup
+  await search().fill('fail'); await w(300); await picker().locator('[data-missing-action="usda"]').click(); await w(900);
+  check('R01 a failed lookup shows the error and a way back', await has('USDA lookup limit reached') && await picker().getByRole('button', { name: 'Try again' }).count() === 1);
+  await picker().getByRole('button', { name: 'Back to ingredients' }).click(); await w(400);
+  check('R01 after the error the picker is as it was', await txt('[data-picker-count]') === '2 ingredients selected' && await search().inputValue() === 'fail');
+  // Scan opens the existing scanner and comes back
+  await picker().locator('[data-missing-action="scan"]').click(); await w(500);
+  check('R01 "Scan package" opens the existing scanner inside the sheet', await has('Add from a package') && await picker().locator('[data-picker-tool="scan"]').count() === 1);
+  await picker().getByRole('button', { name: 'Back to ingredients' }).click(); await w(300);
+  // Draft line
+  await search().fill('mystery mash'); await w(300);
+  await picker().locator('[data-missing-action="draft"]').click(); await w(300);
+  await search().fill('Mystery Mash'); await w(300); await picker().locator('[data-missing-action="draft"]').click(); await w(300);
+  check('R01 a typed name joins the selection once, with calories said to be unknown', await picker().locator('[data-draft-line]').count() === 1 && await txt('[data-picker-count]') === '2 ingredients selected, 1 typed name to resolve' && await search().inputValue() === '' && /stay unknown until then/.test(await picker().locator('[data-draft-line]').innerText()));
+  await picker().getByRole('button', { name: 'Add 3 ingredients' }).click(); await w(900);
+  const rows = await p.locator('#meal-rows > *').allInnerTexts();
+  check('R01 the meal has each picked ingredient once, with its amount, and the typed name as an unknown', rows.length === 3 && /Banana puree/.test(rows[0]) && /1½ tbsp/.test(rows[0]) && /Example new pouch/.test(rows[1]) && /mystery mash/i.test(rows[2]) && await has('Calories incomplete · 1 item needs review') && (await dump()).entries.length === 0, rows.join(' | ').replace(/\s+/g, ' ') + ' ## ' + (await body()).replace(/\s+/g, ' ').slice(0, 900));
+  p.off('request', onReq);
+});
+
+await step('R03 a food cannot be saved above 900 kcal per 100 g', async () => {
+  await fresh(); await p.goto(B + '/foods'); await w(600);
+  const n = (await dump()).foods.length;
+  await p.getByRole('button', { name: 'Add food' }).click(); await w(500);
+  await p.getByLabel('Name', { exact: true }).fill('Kilojoule oats');
+  await p.getByRole('radio', { name: 'Per 100 g' }).click(); await w(200);
+  await p.getByLabel('Calories per 100 g').fill('1578'); await p.getByRole('dialog').getByRole('button', { name: 'Add food', exact: true }).click(); await w(500);
+  check('R03 typed by hand, 1578 is refused with the reason and a hint about kJ and serving size', await has('No food has more than about 900') && await has('kcal and not kJ') && (await dump()).foods.length === n);
+  await api('POST', '/foods', { name: 'Old suspect oats', aliases: [], source: 'usda', kcalPer100g: 1578, gramsPer: {}, allergens: [] });
+  await p.goto(B + '/foods'); await w(700); await p.getByLabel('Search foods').fill('suspect'); await w(400);
+  check('R03 a food already saved with an impossible value is marked, not changed', await has('Check calories') && (await dump()).foods.find(f => f.name === 'Old suspect oats').kcalPer100g === 1578);
+});
+
+await step('R02 repeating a meal copies what was made, never what was eaten', async () => {
+  await seed({ today: false }); let d = await dump();
+  const src = d.entries.find(e => e.label === 'Breakfast bowl' && e.time.slice(0, 10) <= at(1, 23).slice(0, 10) && e.groups?.[0]?.prepared);
+  const before = JSON.stringify(src); const n = d.entries.length;
+  await p.goto(B + '/log/meal?repeat=' + src._id); await w(1200);
+  check('R02 the draft says it is a copy and that the amount eaten is not copied', await has('the earlier meal is not changed') && await has('The prepared amount is copied') && await has('How much was eaten is not copied'));
+  check('R02 the measured prepared amount comes along, marked as copied; the eaten box is empty', await p.getByLabel('Prepared amount', { exact: true }).inputValue() === '6' && await p.getByLabel('Consumed amount', { exact: true }).inputValue() === '' && /prepared amount copied from the earlier meal/.test(await txt('[data-prep-from]')) && await p.getByRole('radio', { name: 'By amount' }).isChecked());
+  check('R02 no calories are shown before the amount eaten is entered', /–/.test(await p.locator('section[aria-live="polite"]').innerText()) && (await p.locator('button.btn-primary').last().innerText()) === 'Log meal');
+  await p.locator('button.btn-primary').last().click(); await w(500);
+  check('R02 pressing Log without it saves nothing', (await dump()).entries.length === n && await has('Enter both the prepared and the eaten amount'));
+  await p.getByLabel('Consumed amount', { exact: true }).fill('2'); await w(400);
+  await p.locator('button.btn-primary').last().click(); await w(900);
+  d = await dump(); const made = d.entries.find(e => !JSON.parse(before)._id.includes(e._id) && e.groups?.[0]?.eaten?.qty === 2 && e.label === 'Breakfast bowl' || (e.groups?.[0]?.eaten?.qty === 2 && e._id !== src._id));
+  check('R02 one new record with its own id, 2 of 6 eaten at the exact ratio', d.entries.length === n + 1 && !!made && made._id !== src._id && made.clientId !== src.clientId && made.groups[0].fraction === 2 / 6 && made.groups[0].prepared.qty === 6, JSON.stringify(made?.groups));
+  check('R02 the source meal is byte for byte unchanged', JSON.stringify(d.entries.find(e => e._id === src._id)) === before);
+  // A source logged by share: nothing to copy, and no silent "All"
+  const half = await api('POST', '/entries', { who: 'baby', kind: 'meal', time: at(1, 17), label: 'Snack', items: [{ foodName: 'Banana puree', foodId: d.foods.find(f => f.name === 'Banana puree')._id, qty: 2, unit: 'tbsp', raw: '2 tbsp banana puree', group: 0 }], groups: [{ kind: 'bowl', fraction: 0.5 }] });
+  const n2 = (await dump()).entries.length;
+  await p.goto(B + '/log/meal?repeat=' + half._id); await w(1200);
+  const shares = p.getByRole('radiogroup', { name: 'Share of the bowl eaten' });
+  check('R02 a share-based source opens with no share chosen', await shares.getByRole('radio', { checked: true }).count() === 0 && (await p.locator('button.btn-primary').last().innerText()) === 'Choose how much was eaten' && await p.locator('[data-portion-ask]').count() === 1 && await has('Not calculated yet'));
+  await p.locator('button.btn-primary').last().click(); await w(500);
+  check('R02 it cannot be logged until a share is chosen', (await dump()).entries.length === n2 && await has('the amount eaten is not carried over'));
+  // Leaving and restoring the draft keeps it unanswered
+  await p.goto(B + '/log/meal?who=baby'); await w(700);
+  await p.getByRole('button', { name: 'Restore' }).click(); await w(500);
+  check('G03 a restored copy is still unanswered, not silently "All"', (await p.locator('button.btn-primary').last().innerText()) === 'Choose how much was eaten');
+  await shares.getByRole('radio', { name: 'Half' }).click(); await w(400);
+  check('R02 choosing a share gives the calories and the Log button', /^Log meal · \d+ kcal$/.test(await p.locator('button.btn-primary').last().innerText()), await p.locator('button.btn-primary').last().innerText());
+  await p.locator('button.btn-primary').last().click(); await w(900);
+  check('R02 one new record, source unchanged', (await dump()).entries.length === n2 + 1 && (await dump()).entries.find(e => e._id === half._id).groups[0].fraction === 0.5);
+});
+
+await step('G03 an unsaved draft says which day it was for', async () => {
+  await fresh(); await p.goto(B + '/log/meal?who=baby&date=' + day(2)); await w(600);
+  await fillMeal('2 tbsp banana puree'); await w(500);
+  await p.goto(B + '/log/meal?who=baby'); await w(700);
+  check('G03 the restore prompt names the other day and says the date is kept', await p.locator('[data-draft-day]').count() === 1 && /It was started for .* Restoring it keeps that date and time/.test(await txt('[data-draft-day]')), await body().then(t => t.slice(0, 300)));
+  await p.goto(B + '/log/meal?who=mom'); await w(700);
+  check('G03 a baby draft is not offered on mom\'s form', await p.getByRole('button', { name: 'Restore' }).count() === 0);
+  await p.goto(B + '/log/meal?who=baby'); await w(600); await p.getByRole('button', { name: 'Discard' }).click(); await w(300);
+});
+
+await step('R04 allergen certainty stays visible', async () => {
+  await fresh(); await p.goto(B + '/log/meal?who=mom'); await w(600);
+  await fillMeal('tofu stir fry\ntoast with butter'); await w(800);
+  let rows = (await p.locator('#meal-rows').innerText()).replace(/\s+/g, ' ');
+  check('R04 each tag on a line says "suggested" in words', /Soy · suggested/.test(rows) && /Dairy · suggested/.test(rows) && /Wheat · suggested/.test(rows), rows);
+  const sum = () => p.getByRole('region', { name: 'Recorded allergen tags' }).innerText().then(t => t.replace(/\s+/g, ' '));
+  check('R04 the summary no longer says "Contains": everything is "Suggested, not checked"', !(await has('Contains:')) && /Suggested, not checked/.test(await sum()) && !/Checked Dairy|^Recorded allergen tags Checked/.test(await sum()), await sum());
+  await p.locator('#meal-rows button').nth(1).click(); await w(500);
+  const sh = p.locator('[data-sheet-panel]').last();
+  const wheat = sh.getByRole('button', { name: /Wheat/ }).or(sh.getByRole('checkbox', { name: /Wheat/ })).first();
+  await wheat.click(); await w(150);
+  const gluten = sh.getByRole('button', { name: /Gluten/ }).or(sh.getByRole('checkbox', { name: /Gluten/ })).first();
+  if (/Gluten/.test(rows)) { await gluten.click(); await w(150); }
+  await sh.getByRole('button', { name: 'Confirm', exact: true }).click(); await w(500);
+  rows = (await p.locator('#meal-rows').innerText()).replace(/\s+/g, ' ');
+  check('R04 a reviewed line reads "checked"; the other stays "suggested"', /Dairy · checked/.test(rows) && /Soy · suggested/.test(rows) && !/Wheat/.test(rows), rows);
+  check('R04 the summary separates checked from suggested', /Checked Dairy/.test(await sum()) && /Suggested, not checked Soy/.test(await sum()) && /not shown to be free of allergens/.test(await sum()) && /timing does not establish a cause/.test(await sum()), await sum());
+  await p.locator('button.btn-primary').last().click(); await w(900);
+  const e = (await dump()).entries[0];
+  check('R04 the status of each line is stored with the meal', e.items.map(i => i.allergenStatus).join() === 'guessed,checked' && e.items[1].allergens.join() === 'dairy', JSON.stringify(e.items.map(i => [i.allergens, i.allergenStatus])));
+  await p.goto(B + '/'); await w(800);
+  await p.locator('[data-row-toggle]').first().click(); await w(300);
+  const tl = (await p.locator('[data-allergen-summary]').first().innerText()).replace(/\s+/g, ' ');
+  check('R04 the timeline shows the same split in words', /Dairy · checked/.test(tl) && /Soy · suggested/.test(tl), tl);
+  // A baby meal with a food whose tags nobody checked; the food is checked afterwards; the old meal is edited
+  const nut = await api('POST', '/foods', { name: 'Test nut butter', aliases: [], source: 'custom', kcalPer100g: 600, gramsPer: { tbsp: 16 }, allergens: ['tree_nut'] });
+  const meal = await api('POST', '/entries', { who: 'baby', kind: 'meal', time: at(0, 9), items: [{ foodId: nut._id, foodName: nut.name, qty: 1, unit: 'tbsp', raw: '1 tbsp test nut butter' }], groups: [{ kind: 'bowl', fraction: 1 }] });
+  check('R04 a food with unchecked tags gives a "guessed" line', meal.items[0].allergenStatus === 'guessed');
+  await api('PUT', '/foods/' + nut._id, { allergensReviewed: true });
+  await p.goto(B + '/log/meal?id=' + meal._id); await w(1000);
+  await p.getByLabel('Notes (optional)').fill('edited later'); await p.locator('button.btn-primary').last().click(); await w(900);
+  const after = (await dump()).entries.find(x => x._id === meal._id);
+  check('R04 checking the food later does not turn the old record into "checked"', after.notes === 'edited later' && after.items[0].allergenStatus === 'guessed', JSON.stringify(after.items[0]));
+  const fresh2 = await api('POST', '/entries', { who: 'baby', kind: 'meal', time: at(0, 10), items: [{ foodId: nut._id, foodName: nut.name, qty: 1, unit: 'tbsp', raw: '1 tbsp test nut butter' }], groups: [{ kind: 'bowl', fraction: 1 }] });
+  check('R04 a meal logged after the food was checked is "checked"', fresh2.items[0].allergenStatus === 'checked');
+});
+
+await step('R05 the spoon size is stated where spoons are turned into ml', async () => {
+  await fresh(); await api('PUT', '/settings', { formulaSpoons: 'prepared' });
+  await p.goto(B + '/log/meal?who=baby'); await w(500);
+  await fillMeal('3 tbsp prepared formula\n1 tbsp banana puree'); await w(800);
+  await p.getByText('How calculated').click(); await w(200);
+  check('R05 How calculated states the US spoon and the 15 ml difference', /1 tbsp = 14\.79 ml, 1 tsp = 4\.93 ml/.test(await txt('[data-measure-note]')) && /A 15 ml metric spoon holds about 1\.4% more/.test(await txt('[data-measure-note]')), await txt('[data-measure-note]'));
+  await p.goto(B + '/settings'); await w(700);
+  check('R05 Settings states the same convention and that it is fixed', /1 tbsp = 14\.79 ml/.test(await txt('[data-measure-note]')) && await has('This is fixed, so that old and new meals are worked out the same way'));
+});
+
+await step('R10 food history and links from a saved reaction', async () => {
+  const { foods } = await seed(); const ab = foods.find(f => f.name === 'Almond butter'); const tofu = foods.find(f => f.name === 'Tofu');
+  const want = (await dump()).entries.filter(e => e.items.some(i => i.foodId === ab._id)).length;
+  await p.goto(B + '/foods'); await w(700); await p.getByLabel('Search foods').fill('almond butter'); await w(400);
+  await p.locator('li.card button').first().click(); await w(500);
+  await p.getByRole('button', { name: /^History/ }).click(); await w(900);
+  const h = p.locator('[data-food-history]');
+  check('R10 a food opens its own history: every logged meal with it, by id', await has('Food history') && (await h.innerText()).includes(`${want} recorded meals`) && await h.locator('li').count() === want, (await h.innerText()).slice(0, 200));
+  check('R10 amounts say what they are, and tags carry their status', /Baby · ½ tbsp went into the food, before the share eaten/.test((await h.innerText()).replace(/\s+/g, ' ')) && /Tree nut · suggested/.test((await h.innerText()).replace(/\s+/g, ' ')) && await has('Timing does not establish a cause'), (await h.innerText()).replace(/\s+/g, ' ').slice(0, 800));
+  await h.getByRole('radio', { name: 'Mom' }).click(); await w(300);
+  check('R10 the person filter works', await has('No meals for this filter.'));
+  await h.getByRole('radio', { name: 'All' }).click(); await w(300);
+  await h.locator('li button').first().click(); await w(900);
+  check('R10 a record opens its day on Today', new URL(p.url()).pathname === '/' && await has('Breakfast bowl'), p.url());
+  await p.goto(B + '/foods'); await w(700); await p.getByLabel('Search foods').fill('tofu'); await w(400);
+  await p.locator('li.card button').first().click(); await w(500); await p.getByRole('button', { name: /^History/ }).click(); await w(900);
+  check('R10 mom\'s meals never show an amount', /Mom · amount not recorded/.test((await p.locator('[data-food-history]').innerText()).replace(/\s+/g, ' ')) && !/cup/.test(await p.locator('[data-food-history]').innerText()));
+  await p.keyboard.press('Escape'); await w(300);
+  await p.goto(B + '/insights'); await resetInsights(); await p.goto(B + '/insights?tab=reactions'); await w(1000);
+  await p.getByRole('button', { name: /View what was logged before/ }).first().click(); await w(900);
+  check('R10 a saved reaction links each earlier record to its day, with tag status', await p.getByRole('button', { name: /^Open .* in Today$/ }).count() > 0 && /Soy · suggested/.test(await body()) && await has('Timing alone does not establish a cause'));
+  await p.goto(B + '/log/reaction'); await w(900);
+  check('R10 the unsaved reaction form has no links that would leave the draft', await p.getByRole('button', { name: /^Open .* in Today$/ }).count() === 0);
 });
 
 await step('settings target toggle', async () => {

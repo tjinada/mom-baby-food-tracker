@@ -66,6 +66,14 @@ router.get(
   })
 );
 
+// Every logged meal that used one food, newest first: for the food's history. Matched by the food's id, so a renamed food is still found.
+router.get(
+  '/food/:foodId',
+  asyncHandler(async (req, res) => {
+    sendSuccess(res, await EntryModel.find({ 'items.foodId': String(req.params.foodId) }).sort({ time: -1 }).limit(500).lean());
+  })
+);
+
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {

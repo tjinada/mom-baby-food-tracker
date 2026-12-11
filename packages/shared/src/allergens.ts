@@ -1,4 +1,4 @@
-import type { Allergen } from './types.js';
+import type { Allergen, AllergenStatus, EntryItem } from './types.js';
 
 // Dishes that normally contain wheat (and so gluten). Mom's meals are free text, so common dishes are listed too.
 const WHEATY =
@@ -39,4 +39,60 @@ export function guessAllergens(name: string): Allergen[] {
     out.push(r.allergen);
   }
   return out;
+}
+
+/** How sure one logged line's tags were. Older entries only say so when a person reviewed the line. */
+export function itemAllergenStatus(it: Pick<EntryItem, 'allergenStatus' | 'allergensReviewed' | 'allergensUnsure'>): AllergenStatus | 'not_recorded' {
+  if (it.allergenStatus) return it.allergenStatus;
+  if (it.allergensUnsure) return 'unsure';
+  if (it.allergensReviewed) return 'checked';
+  return 'not_recorded';
+}
+
+export interface AllergenCertainty {
+  /** Tags on at least one line a person checked. Checked means the tags were reviewed, not that an allergy is confirmed. */
+  checked: Allergen[];
+  /** Tags that only appear on lines nobody checked: a guess from the name, or status not recorded. */
+  suggested: Allergen[];
+  /** Lines the person marked "not sure". */
+  unsureLines: number;
+  /** Lines with no tags that nobody checked: nothing was found, which does not show the food is free of allergens. */
+  uncheckedEmptyLines: number;
+  /** Lines a person checked and found no allergens on. */
+  checkedEmptyLines: number;
+  lines: number;
+}
+
+/** Split an entry's tags by how sure they were when logged, so a summary never presents a guess as checked. */
+export function allergenCertainty(items: Array<Pick<EntryItem, 'allergens' | 'allergenStatus' | 'allergensReviewed' | 'allergensUnsure'>>): AllergenCertainty {
+  const checked = new Set<Allergen>();
+  const other = new Set<Allergen>();
+  let unsureLines = 0;
+  let uncheckedEmptyLines = 0;
+  let checkedEmptyLines = 0;
+  for (const it of items) {
+    const st = itemAllergenStatus(it);
+    if (st === 'unsure') unsureLines++;
+    if (st === 'checked') {
+      if (it.allergens.length === 0) checkedEmptyLines++;
+      it.allergens.forEach((a) => checked.add(a));
+    } else {
+      if (it.allergens.length === 0 && st !== 'unsure') uncheckedEmptyLines++;
+      it.allergens.forEach((a) => other.add(a));
+    }
+  }
+  return { checked: [...checked], suggested: [...other].filter((a) => !checked.has(a)), unsureLines, uncheckedEmptyLines, checkedEmptyLines, lines: items.length };
+}
+
+/** One line of plain text for exports: "Checked: Dairy. Suggested, not checked: Soy, Wheat." */
+export function allergenCertaintyText(c: AllergenCertainty, label: (a: Allergen) => string): string {
+  const parts: string[] = [];
+  if (c.checked.length) parts.push(`Checked: ${c.checked.map(label).join(', ')}`);
+  if (c.suggested.length) parts.push(`Suggested, not checked: ${c.suggested.map(label).join(', ')}`);
+  if (c.unsureLines) parts.push(`${c.unsureLines} item${c.unsureLines === 1 ? '' : 's'} marked not sure`);
+  if (!c.checked.length && !c.suggested.length) {
+    if (c.lines > 0 && c.checkedEmptyLines === c.lines) parts.push('No allergens, checked');
+    else if (!c.unsureLines) parts.push('None found, not checked');
+  }
+  return parts.join('. ');
 }

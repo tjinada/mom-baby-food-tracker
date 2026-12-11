@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { classifyExposures, elapsedText, entryFeedKind, type Allergen, type Entry } from '@mbft/shared';
+import { Link, useNavigate } from 'react-router-dom';
+import { classifyExposures, elapsedText, entryFeedKind, type Entry } from '@mbft/shared';
 import { useLookback } from '@/api/hooks';
-import { formatTime } from '@/lib/dates';
+import { setSelectedDate } from '@/lib/appState';
+import { formatTime, localDate } from '@/lib/dates';
 import { qtyText } from '@/lib/format';
-import { AllergenChips, Badge, Skeleton } from './ui';
+import { AllergenSummary, Badge, Skeleton } from './ui';
 import { KIND, KindIcon } from './feed';
 
 const dayTime = (d: Date) => d.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
@@ -21,7 +22,8 @@ function entryTitle(e: Entry): string {
  * and what falls in the excluded recent part, with a way to include it for this view. The saved window
  * in Settings is never changed from here. This lists what was recorded: it does not say what caused anything.
  */
-export function ExposureTimeline({ at, compact }: { at: string; compact?: boolean }) {
+export function ExposureTimeline({ at, compact, linkDays }: { at: string; compact?: boolean; /** Offer a link from each record to its day. Only for a saved reaction: on the reaction form it would leave an unsaved draft. */ linkDays?: boolean }) {
+  const navigate = useNavigate();
   const { data, isLoading, isError } = useLookback(at);
   const [includeRecent, setIncludeRecent] = useState(false);
   const onset = new Date(at);
@@ -29,7 +31,7 @@ export function ExposureTimeline({ at, compact }: { at: string; compact?: boolea
   const all = useMemo(() => (data ? classifyExposures(data.entries, at, data.window) : []), [data, at]);
   const recent = all.filter((x) => x.tooRecent);
   const shown = includeRecent ? all : all.filter((x) => x.inWindow);
-  const tags = [...new Set(shown.flatMap((x) => x.entry.allergens))] as Allergen[];
+  const tags = [...new Set(shown.flatMap((x) => x.entry.allergens))];
 
   if (isLoading) return <Skeleton className="h-36" />;
   if (isError || !data)
@@ -99,7 +101,12 @@ export function ExposureTimeline({ at, compact }: { at: string; compact?: boolea
                     {elapsedText(x.hoursBefore)}
                     {x.tooRecent && ' · outside the saved window'}
                   </p>
-                  <AllergenChips allergens={x.entry.allergens} className="mt-1" />
+                  <AllergenSummary items={x.entry.items} inline className="mt-1" />
+                  {linkDays && (
+                    <button type="button" className="mt-0.5 block min-h-[44px] text-left text-[13px] font-semibold text-primary-700" aria-label={`Open ${dayTime(new Date(x.entry.time))} in Today`} onClick={() => { setSelectedDate(localDate(new Date(x.entry.time))); navigate('/'); }}>
+                      Open that day ›
+                    </button>
+                  )}
                 </div>
                 {x.tooRecent && <Badge>Recent</Badge>}
               </li>
@@ -110,8 +117,9 @@ export function ExposureTimeline({ at, compact }: { at: string; compact?: boolea
 
       {tags.length > 0 && (
         <div className="flex flex-col gap-1.5 border-t border-slate-200 pt-3">
-          <span className="eyebrow">Allergens recorded in these foods</span>
-          <AllergenChips allergens={tags} />
+          <span className="eyebrow">Allergen tags recorded in these foods</span>
+          <AllergenSummary items={shown.flatMap((x) => x.entry.items)} />
+          <p className="hint">Checked means someone reviewed the tags when the food was logged. Suggested tags come from the food's name only. A food with no tag is not shown to be free of allergens.</p>
         </div>
       )}
       <p className="hint">Timing alone does not establish a cause. Review suspected reactions with your clinician.</p>

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bookmark, ChevronRight, Copy, Pencil, Plus, ScanBarcode, Search, Star, Trash2, X } from 'lucide-react';
-import { UNITS, foodCategory, foodPrep, isEstimatedFood, matchScore, parseMealText, type Allergen, type BarcodeLookup, type Food, type SavedMeal, type Unit, type Who } from '@mbft/shared';
-import { apiClient, apiGet, getErrorMessage, type ApiResponse } from '@/api/client';
+import { useQueryClient } from '@tanstack/react-query';
+import { Bookmark, ChevronRight, Copy, History, Pencil, Plus, ScanBarcode, Search, Star, Trash2, X } from 'lucide-react';
+import { MAX_KCAL_PER_100G, UNITS, foodCategory, foodPrep, isEstimatedFood, matchScore, parseMealText, type BarcodeLookup, type Food, type SavedMeal, type Unit, type Who } from '@mbft/shared';
+import { apiClient, getErrorMessage } from '@/api/client';
 import { keys, useFoods, useRecentEntries, useSavedMeals } from '@/api/hooks';
 import { dateQuery, useSelectedDate } from '@/lib/appState';
 import { formatDate } from '@/lib/dates';
@@ -11,27 +11,13 @@ import { num, parseAmount, unitLabel } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { FoodForm, type FoodFormProps } from '@/components/FoodForm';
 import { BarcodeScanner, productToInitial } from '@/components/BarcodeScanner';
-import { AllergenChips, Badge, EmptyState, ErrorText, Field, PageHeader, Segmented, Sheet, Skeleton, Spinner, Tabs } from '@/components/ui';
+import { UsdaLookup } from '@/components/UsdaLookup';
+import { FoodHistorySheet } from '@/components/FoodHistory';
+import { AllergenChips, Badge, EmptyState, ErrorText, Field, PageHeader, Segmented, Sheet, Skeleton, Tabs } from '@/components/ui';
 import { confirmDialog, toast } from '@/components/feedback';
 
 type Tab = 'all' | 'favorites' | 'recent' | 'meals';
 const TABS: Tab[] = ['all', 'favorites', 'recent', 'meals'];
-
-interface UsdaHit {
-  fdcId: number;
-  description: string;
-  dataType: string;
-  brandOwner?: string;
-  kcalPer100g?: number;
-}
-interface UsdaPreview {
-  fdcId: number;
-  name: string;
-  kcalPer100g: number;
-  gramsPer: Partial<Record<Unit, number>>;
-  allergens: Allergen[];
-  alreadyImported?: string;
-}
 
 const sourceText = (f: Food) =>
   f.source === 'usda' ? 'USDA' : f.source === 'barcode' ? 'Scanned' : f.source === 'custom' ? 'Added by you' : 'Starter list';
@@ -48,6 +34,7 @@ export function FoodsPage() {
   const [newInitial, setNewInitial] = useState<FoodFormProps['initial']>();
   const [usda, setUsda] = useState<string>();
   const [scanOpen, setScanOpen] = useState(false);
+  const [history, setHistory] = useState<Food>();
 
   const openNew = (initial?: FoodFormProps['initial']) => {
     setNewInitial(initial);
@@ -201,6 +188,11 @@ export function FoodsPage() {
       <Sheet open={!!edit} onClose={() => setEdit(undefined)} title={edit === 'new' ? 'Add a food' : 'Edit food'} subtitle={edit && edit !== 'new' ? sourceText(edit) : 'Nothing is saved until you press Add food'}>
         {edit && (
           <>
+            {edit !== 'new' && !edit.noWeightBasis && edit.kcalPer100g > MAX_KCAL_PER_100G && (
+              <p role="alert" className="mb-3 rounded-xl bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900">
+                This food is saved with {num(edit.kcalPer100g)} kcal per 100 g, which is higher than any food can have (pure fat is about {MAX_KCAL_PER_100G}). Check the product label and correct it here. Meals already logged with it are not changed.
+              </p>
+            )}
             {edit !== 'new' && isEstimatedFood(edit) && (
               <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900">
                 This is a typical value from the starter list, not your own product. Saving it with your label's numbers makes it yours. Meals already logged keep the values they were saved with.
@@ -238,6 +230,11 @@ export function FoodsPage() {
               onCancel={() => setEdit(undefined)}
             />
             {edit !== 'new' && (
+              <button type="button" className="btn-secondary mt-3 w-full" onClick={() => { setHistory(edit); setEdit(undefined); }}>
+                <History className="h-4 w-4" aria-hidden /> History: meals logged with this food
+              </button>
+            )}
+            {edit !== 'new' && (
               <button type="button" className="btn-danger mt-3 w-full" onClick={() => removeFood(edit)}>
                 <Trash2 className="h-4 w-4" aria-hidden /> Delete food
               </button>
@@ -249,6 +246,8 @@ export function FoodsPage() {
       <Sheet open={scanOpen} onClose={() => setScanOpen(false)} title="Add from a package" subtitle="Nothing is added until you save it">
         {scanOpen && <BarcodeScanner onResult={onScanned} onNotFound={(code) => { setScanOpen(false); openNew({ barcode: code }); }} onManual={() => { setScanOpen(false); openNew(term ? { name: q.trim() } : undefined); }} />}
       </Sheet>
+
+      <FoodHistorySheet food={history} onClose={() => setHistory(undefined)} />
 
       <UsdaSheet
         query={usda}
@@ -287,6 +286,7 @@ function FoodRow({ food: f, onOpen, onFavorite }: { food: Food; onOpen: () => vo
             {category === 'formula' && <Badge tone="info">{prep === 'powder' ? 'Formula powder' : 'Prepared formula'}</Badge>}
             {category === 'breast_milk' && <Badge tone="info">Breast milk</Badge>}
             {isEstimatedFood(f) ? <Badge tone="warn">Estimate</Badge> : <Badge>{sourceText(f)}</Badge>}
+            {!f.noWeightBasis && f.kcalPer100g > MAX_KCAL_PER_100G && <Badge tone="warn">Check calories</Badge>}
             <AllergenChips allergens={f.allergens} tone={f.allergensReviewed ? 'confirmed' : 'inferred'} />
           </span>
         </span>
@@ -299,151 +299,11 @@ function FoodRow({ food: f, onOpen, onFavorite }: { food: Food; onOpen: () => vo
   );
 }
 
-/** USDA search, then a read-only preview. A food is added only by the Import button. */
+/** USDA search in its own sheet. The lookup itself is shared with the meal picker. */
 function UsdaSheet({ query, onClose, onImported, onOpenExisting }: { query?: string; onClose: () => void; onImported: (f: Food) => void; onOpenExisting: (id: string) => void }) {
-  const qc = useQueryClient();
-  const open = query !== undefined;
-  const [q, setQ] = useState('');
-  const [asked, setAsked] = useState('');
-  const [hits, setHits] = useState<UsdaHit[]>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const [picked, setPicked] = useState<UsdaHit>();
-
-  const search = async (text: string) => {
-    const t = text.trim();
-    if (!t) return;
-    setBusy(true);
-    setError(undefined);
-    setPicked(undefined);
-    try {
-      setHits(await apiGet<UsdaHit[]>('/foods/usda/search', { q: t }));
-      setAsked(t);
-    } catch (e) {
-      setHits(undefined);
-      setError(getErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // Opened from the library search: carry the words over and search straight away
-  useEffect(() => {
-    if (query === undefined) return;
-    setQ(query);
-    setHits(undefined);
-    setPicked(undefined);
-    setError(undefined);
-    if (query.trim()) void search(query);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
-
-  const preview = useQuery({
-    queryKey: ['usda-preview', picked?.fdcId],
-    queryFn: () => apiGet<UsdaPreview>(`/foods/usda/${picked!.fdcId}`),
-    enabled: !!picked,
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
-
-  const importPicked = async () => {
-    if (!picked || busy) return;
-    setBusy(true);
-    setError(undefined);
-    try {
-      const res = await apiClient.post<ApiResponse<Food>>('/foods/usda/import', { fdcId: picked.fdcId, aliases: [] });
-      await qc.invalidateQueries({ queryKey: keys.foods });
-      onImported({ ...res.data.data, _id: String(res.data.data._id) });
-    } catch (e) {
-      setError(getErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const portions = preview.data ? (Object.entries(preview.data.gramsPer) as Array<[Unit, number]>) : [];
-
   return (
-    <Sheet open={open} onClose={onClose} title={picked ? 'Check before importing' : 'USDA food database'} subtitle={picked ? 'Nothing is added until you press Import' : 'Searching does not add anything'}>
-      {picked ? (
-        <div className="flex flex-col gap-3">
-          <div className="card p-3">
-            <p className="break-words text-[15px] font-semibold leading-snug">{picked.description}</p>
-            <p className="text-[13px] text-slate-600">{picked.brandOwner ?? picked.dataType}</p>
-          </div>
-          {preview.isLoading ? (
-            <Spinner label="Getting the details" />
-          ) : preview.isError || !preview.data ? (
-            <ErrorText>{getErrorMessage(preview.error)}</ErrorText>
-          ) : (
-            <>
-              <dl className="card divide-y divide-slate-100 text-sm">
-                <div className="flex justify-between gap-3 px-3 py-2.5"><dt className="text-slate-600">Calories</dt><dd className="num font-semibold">{num(preview.data.kcalPer100g)} kcal / 100 g</dd></div>
-                <div className="flex justify-between gap-3 px-3 py-2.5">
-                  <dt className="text-slate-600">Portion weights</dt>
-                  <dd className="num text-right font-semibold">{portions.length ? portions.map(([u, g]) => `1 ${unitLabel(u)} = ${num(g)} g`).join(', ') : 'None listed'}</dd>
-                </div>
-                <div className="flex justify-between gap-3 px-3 py-2.5">
-                  <dt className="text-slate-600">Allergens</dt>
-                  <dd className="text-right">{preview.data.allergens.length ? <AllergenChips allergens={preview.data.allergens} tone="inferred" className="justify-end" /> : <span className="font-semibold">None guessed</span>}</dd>
-                </div>
-              </dl>
-              <p className="hint">
-                {portions.length === 0 ? 'USDA lists no spoon or cup weight for this food, so you will log it in grams or add a weight yourself. ' : ''}
-                Allergens are a guess from the name and stay marked as unchecked until you review them.
-              </p>
-              {preview.data.alreadyImported && <p className="rounded-xl bg-primary-100 px-3 py-2.5 text-[13px] text-primary-800">This food is already in your library.</p>}
-            </>
-          )}
-          <ErrorText>{error}</ErrorText>
-          <div className="flex gap-2">
-            <button type="button" className="btn-secondary flex-1" onClick={() => setPicked(undefined)}>Back to results</button>
-            {preview.data?.alreadyImported ? (
-              <button type="button" className="btn-primary flex-[1.3]" onClick={() => onOpenExisting(preview.data!.alreadyImported!)}>Open it</button>
-            ) : (
-              <button type="button" className="btn-primary flex-[1.3]" disabled={busy || !preview.data} aria-busy={busy} onClick={importPicked}>
-                {busy ? 'Importing…' : 'Import this food'}
-              </button>
-            )}
-          </div>
-        </div>
-      ) : (
-        <>
-          <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); void search(q); }}>
-            <label className="label flex min-w-0 flex-1 flex-col gap-1.5">
-              Food to look up
-              <input data-autofocus className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. barley baby cereal" autoComplete="off" enterKeyHint="search" />
-            </label>
-            <button type="submit" className="btn-primary shrink-0" disabled={busy || !q.trim()}>Search</button>
-          </form>
-          <div className="mt-3 flex flex-col gap-3">
-            <ErrorText>{error}</ErrorText>
-            {error && <button type="button" className="btn-secondary self-start" onClick={() => search(q)}>Try again</button>}
-            {busy && <Spinner label="Searching USDA" />}
-            {hits && !busy && hits.length === 0 && (
-              <EmptyState title={`USDA has no match for “${asked}”`}>Try fewer or simpler words, or close this and add the food from its label.</EmptyState>
-            )}
-            {hits && !busy && hits.length > 0 && (
-              <>
-                <p className="hint" role="status">{hits.length} result{hits.length === 1 ? '' : 's'} for “{asked}”. Tap one to see it.</p>
-                <ul className="card divide-y divide-slate-100 overflow-hidden">
-                  {hits.map((h) => (
-                    <li key={h.fdcId}>
-                      <button type="button" className="flex min-h-[56px] w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-slate-100" onClick={() => setPicked(h)}>
-                        <span className="min-w-0 break-words text-sm font-medium">
-                          {h.description}
-                          <span className="block text-[13px] font-normal text-slate-600">{h.brandOwner ?? h.dataType}</span>
-                        </span>
-                        <span className="num shrink-0 text-[13px] text-slate-600">{h.kcalPer100g !== undefined ? `${Math.round(h.kcalPer100g)} kcal/100 g` : ''}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </div>
-        </>
-      )}
+    <Sheet open={query !== undefined} onClose={onClose} title="USDA food database" subtitle="Searching does not add anything. A food is added only when you press Import.">
+      {query !== undefined && <UsdaLookup query={query} onImported={onImported} onOpenExisting={onOpenExisting} />}
     </Sheet>
   );
 }
@@ -506,14 +366,14 @@ function SavedMeals() {
                     <h3 className="break-words text-[15px] font-semibold leading-snug">{m.name}</h3>
                     <p className="text-[13px] text-slate-600">
                       {m.who === 'baby' ? 'Baby' : 'Mom'} · {lines.length} ingredient{lines.length === 1 ? '' : 's'}
-                      {m.yield ? ` · makes ${num(m.yield.qty, 2)} ${unitLabel(m.yield.unit)}` : ''}
+                      {m.yield ? ` · usually makes ${num(m.yield.qty, 2)} ${unitLabel(m.yield.unit)}` : ''}
                       {m.useCount ? ` · used ${m.useCount}×` : ''}
                     </p>
                   </div>
                   <Badge tone={m.who === 'baby' ? 'info' : 'neutral'}>{m.who === 'baby' ? 'Baby' : 'Mom'}</Badge>
                 </div>
                 <p className="whitespace-pre-line break-words text-[13px] leading-relaxed text-slate-700">{lines.join('\n')}</p>
-                {m.who === 'baby' && !m.yield && <p className="hint">No batch amount set: when you use it, you say what share was eaten. Add one under Edit to log by amount eaten.</p>}
+                {m.who === 'baby' && !m.yield && <p className="hint">No typical prepared amount is set, so when you use it you say what share was eaten. To log by amount eaten, tap the pencil and fill in “Typical prepared amount”.</p>}
                 <div className="mt-1 flex items-center gap-1">
                   <button type="button" className="btn-primary h-11 flex-1" onClick={() => navigate(`/log/meal?who=${m.who}&saved=${m._id}${dateQuery('&', date)}`)}>
                     Use this meal
@@ -566,7 +426,7 @@ function SavedMealSheet({ meal, defaultWho, onClose }: { meal?: SavedMeal | 'new
     if (!name.trim()) return setError('Give the meal a name.');
     if (parsed.length === 0) return setError('Add at least one ingredient line, for example "1 tbsp rice cereal".');
     const y = yQty.trim() ? parseAmount(yQty) : undefined;
-    if (yQty.trim() && !(y !== undefined && y > 0)) return setError('The batch amount must be a number above 0, or left empty.');
+    if (yQty.trim() && !(y !== undefined && y > 0)) return setError('The typical prepared amount must be a number above 0, or left empty.');
     const body = { name: name.trim(), who, text: text.trim(), yield: y ? { qty: y, unit: yUnit } : existing ? null : undefined };
     setBusy(true);
     setError(undefined);
@@ -598,10 +458,10 @@ function SavedMealSheet({ meal, defaultWho, onClose }: { meal?: SavedMeal | 'new
         </Field>
         {who === 'baby' && (
           <div className="flex flex-col gap-1.5">
-            <span className="label">The finished batch makes (optional)</span>
+            <span className="label">Typical prepared amount (optional)</span>
             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
-              <input className="input num" inputMode="decimal" aria-label="Batch amount" value={yQty} onChange={(e) => setYQty(e.target.value)} placeholder="e.g. 6" />
-              <select className="input px-3" aria-label="Batch unit" value={yUnit} onChange={(e) => setYUnit(e.target.value as Unit)}>
+              <input className="input num" inputMode="decimal" aria-label="Typical prepared amount" value={yQty} onChange={(e) => setYQty(e.target.value)} placeholder="e.g. 6" />
+              <select className="input px-3" aria-label="Unit of the prepared amount" value={yUnit} onChange={(e) => setYUnit(e.target.value as Unit)}>
                 {YIELD_UNITS.map((u) => (
                   <option key={u} value={u}>{unitLabel(u)}</option>
                 ))}

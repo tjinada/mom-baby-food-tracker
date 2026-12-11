@@ -1,10 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Download, Printer } from 'lucide-react';
-import { REACTION_LABELS, SEVERITY_LABELS, ageText, entryFeedKind, entryStatus, itemKnown, rangeStats, weightChanges, type Entry, type Growth, type RangeDay, type Reaction } from '@mbft/shared';
-import { useEntriesBetween, useGrowth, useRange, useReactions, useSettings } from '@/api/hooks';
-import { addDays, dayRange, formatDate, formatTime, localDate } from '@/lib/dates';
+import { ALLERGEN_LABELS, REACTION_LABELS, itemAllergenStatus, SEVERITY_LABELS, ageText, entryFeedKind, entryStatus, itemKnown, rangeStats, weightChanges, type Entry, type Growth, type RangeDay, type Reaction } from '@mbft/shared';
+import { useEntriesBetween, useGrowth, useRangeChoice, useReactions, useSettings } from '@/api/hooks';
+import { dayRange, formatDate, formatTime, localDate } from '@/lib/dates';
 import { kcal, num, unitLabel } from '@/lib/format';
-import { EmptyState, PageHeader, Segmented, Spinner } from '@/components/ui';
+import { EmptyState, PageHeader, Spinner } from '@/components/ui';
+import { RangeControl, choiceDates, spanText, useInsightsScope } from './insights/shared';
 import { toast } from '@/components/feedback';
 
 type SectionKey = 'intake' | 'daily' | 'reactions' | 'growth' | 'entries';
@@ -16,6 +17,7 @@ const SECTIONS: Array<{ key: SectionKey; label: string; hint: string }> = [
   { key: 'entries', label: 'Every feed and meal (CSV file only)', hint: 'The full log, one line per food' },
 ];
 
+const STATUS_WORDS = { checked: 'checked', guessed: 'suggested, not checked', unsure: 'not sure', not_recorded: 'not recorded' } as const;
 const symptoms = (r: Reaction) => r.types.map((t) => (t === 'other' && r.otherText ? r.otherText : REACTION_LABELS[t])).join(', ');
 const stamp = (iso: string) => `${formatDate(localDate(new Date(iso)), { month: 'short', day: 'numeric' })}, ${formatTime(iso)}`;
 
@@ -33,33 +35,42 @@ const row = (...cells: Array<string | number | undefined>) => cells.map(cell).jo
  * Built on this device from the same totals the rest of the app shows. Nothing is sent anywhere.
  */
 export function ReportPage() {
-  const [days, setDays] = useState(30);
+  // The same period and "include today" choice as Insights, kept in the same place, so the summary covers what was just reviewed
+  const { choice, setChoice, includeToday, setIncludeToday } = useInsightsScope();
   const [on, setOn] = useState<Record<SectionKey, boolean>>({ intake: true, daily: true, reactions: true, growth: true, entries: false });
-  const end = localDate();
-  const start = addDays(end, -(days - 1));
+  const range = useRangeChoice(choice, choice.kind === 'days' && !includeToday);
+  const today = range.data?.today ?? localDate();
+  const hasToday = !!range.data?.days.some((d) => d.date === today);
+  const dayRows = useMemo(() => (range.data ? (includeToday ? range.data.days : range.data.days.filter((d) => d.date !== today)) : []), [range.data, includeToday, today]);
+  const todayIn = includeToday && hasToday;
+  // One pair of end dates for the preview, the printout and the CSV file
+  const fallback = choiceDates(choice, today);
+  const start = dayRows[0]?.date ?? fallback.from ?? fallback.to;
+  const end = dayRows[dayRows.length - 1]?.date ?? fallback.to;
+  const days = dayRows.length;
   const from = useMemo(() => dayRange(start).from, [start]);
   const to = useMemo(() => dayRange(end).to, [end]);
 
   const { data: settings } = useSettings();
-  const range = useRange(days);
   const reactions = useReactions(from, to);
   const growth = useGrowth();
   const entries = useEntriesBetween(from, to, on.entries);
 
   const loading = range.isLoading || reactions.isLoading || growth.isLoading;
   const failed = range.isError || reactions.isError || growth.isError;
-  const stats = useMemo(() => (range.data ? rangeStats(range.data.days) : undefined), [range.data]);
+  const stats = useMemo(() => (range.data ? rangeStats(dayRows) : undefined), [range.data, dayRows]);
   const growthIn = useMemo(() => [...(growth.data ?? [])].filter((g) => g.date.slice(0, 10) >= start && g.date.slice(0, 10) <= end).sort((a, b) => a.date.localeCompare(b.date)), [growth.data, start, end]);
   const rx = useMemo(() => [...(reactions.data ?? [])].sort((a, b) => a.time.localeCompare(b.time)), [reactions.data]);
   const target = range.data?.showTarget ? range.data.target : undefined;
   const name = settings?.babyName ?? 'Baby';
   const period = `${formatDate(start)} to ${formatDate(end)}`;
+  const todayNote = hasToday || choice.kind !== 'custom' ? (todayIn ? 'includes today, which may not be finished' : 'today left out') : undefined;
 
   const downloadCsv = () => {
     if (!range.data || !stats) return;
     if (on.entries && !entries.data) return toast('The full log is still loading. Try again in a moment.', 'error');
     const out: string[] = [];
-    out.push(row('Feeding and growth summary'), row('Name', name), row('Period', period), row('Created', formatDate(localDate())), row('Note', 'Recorded by a parent. Blank cells mean not recorded or not known, never zero.'), '');
+    out.push(row('Feeding and growth summary'), row('Name', name), row('Period', period), row('Days in period', days), ...(todayNote ? [row('Today', todayNote)] : []), row('Created', formatDate(localDate())), row('Note', 'Recorded by a parent. Blank cells mean not recorded or not known, never zero.'), '');
     if (on.intake) {
       out.push(row('INTAKE SUMMARY'));
       out.push(row('Days in period', stats.days), row('Days with logs', stats.loggedDays), row('Days with incomplete logs', stats.partialDays), row('Days with no logs', stats.missingDays));
@@ -71,7 +82,7 @@ export function ReportPage() {
     }
     if (on.daily) {
       out.push(row('DAY BY DAY'), row('Date', 'Status', 'Logged kcal', 'Breast milk kcal', 'Formula kcal', 'Solids kcal', 'Expressed milk ml', 'Formula ml', 'Nursing sessions', 'Unknown items', 'Reactions'));
-      for (const d of range.data.days) {
+      for (const d of dayRows) {
         const none = d.status === 'none';
         out.push(
           row(d.date, none ? 'nothing logged' : d.status === 'partial' ? 'incomplete' : 'complete', none ? undefined : num(d.kcal), none ? undefined : num(d.by.breast_milk), none ? undefined : num(d.by.formula), none ? undefined : num(d.by.solid), none ? undefined : num(d.milkMl), none ? undefined : num(d.formulaMl), none ? undefined : d.nursingSessions, none ? undefined : d.unknownItems, d.reactions)
@@ -90,7 +101,8 @@ export function ReportPage() {
       out.push('');
     }
     if (on.entries && entries.data) {
-      out.push(row('EVERY FEED AND MEAL'), row('Date', 'Time', 'Who', 'Type', 'Food', 'Amount', 'Unit', 'Share eaten', 'kcal eaten', 'Calories known', 'Estimate'));
+      out.push(row('EVERY FEED AND MEAL'), row('Date', 'Time', 'Who', 'Type', 'Food', 'Amount', 'Unit', 'Share eaten', 'kcal eaten', 'Calories known', 'Estimate', 'Allergen tags', 'Allergen tag status when logged'));
+      out.push(row('Note', 'Allergen tag status: checked = a person reviewed the tags; suggested = from the food name only; not recorded = logged before status was kept. A blank tag does not show the food is free of allergens.'));
       for (const e of [...entries.data].sort((a, b) => a.time.localeCompare(b.time))) out.push(...entryRows(e));
     }
     const blob = new Blob(['﻿' + out.join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -108,8 +120,25 @@ export function ReportPage() {
   return (
     <div className="flex flex-col gap-4">
       <div className="no-print flex flex-col gap-4">
-        <PageHeader title="Visit summary" subtitle="Preview, then print or download" back="/insights" />
-        <Segmented label="Period" value={days} onChange={setDays} options={[7, 30, 90].map((d) => ({ value: d, label: `${d} days` }))} />
+        <PageHeader title="Visit summary" subtitle="The same period as Insights. Preview, then print or download." back="/insights" />
+        <section className="card flex flex-col gap-2 p-4" aria-label="Report period">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-[7.5rem] flex-1" aria-live="polite">
+              <h2 className="section-title">Report period</h2>
+              <p className="num text-[15px] font-semibold leading-tight" data-report-period>{range.data ? `${spanText(start, end)} · ${days} day${days === 1 ? '' : 's'}` : 'Loading…'}</p>
+            </div>
+            <RangeControl choice={choice} onChange={setChoice} />
+          </div>
+          {(hasToday || choice.kind !== 'custom') && (
+            <label className="flex min-h-[44px] cursor-pointer items-center gap-3 text-sm">
+              <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary-600" checked={includeToday} onChange={(e) => setIncludeToday(e.target.checked)} />
+              <span>Include today <span className="text-slate-600">(it may not be finished)</span></span>
+            </label>
+          )}
+          <p className="hint" data-report-scope>
+            {todayNote ? `${todayNote.replace(/^./, (c) => c.toUpperCase())}. ` : ''}This is the period chosen on Insights. Changing it here changes it there too. The preview, the printout and the CSV file all use these dates.
+          </p>
+        </section>
         <fieldset className="card divide-y divide-slate-100">
           <legend className="sr-only">What to include</legend>
           {SECTIONS.map((s) => (
@@ -139,7 +168,7 @@ export function ReportPage() {
                 <strong>{name}</strong>
                 {settings?.birthDate ? `, ${ageText(settings.birthDate) ?? ''} (born ${formatDate(settings.birthDate)})` : ''}
               </p>
-              <p>{period} · {days} days · created {formatDate(localDate())}</p>
+              <p>{period} · {days} day{days === 1 ? '' : 's'}{todayNote ? ` · ${todayNote}` : ''} · created {formatDate(localDate())}</p>
               <p className="mt-1 text-[#4b5563]">Recorded at home by a parent in a food-tracking app. It lists what was logged. It is not a medical assessment, and gaps mean "not recorded", never "nothing eaten".</p>
             </header>
 
@@ -159,7 +188,7 @@ export function ReportPage() {
                         ['Expressed milk', stats.avgMilkMl ? `${Math.round(stats.avgMilkMl)} ml per logged day` : 'None logged'],
                         ['Prepared formula', stats.avgFormulaMl ? `${Math.round(stats.avgFormulaMl)} ml per logged day` : 'None logged'],
                         ['Nursing at the breast', `${stats.nursingSessions} session${stats.nursingSessions === 1 ? '' : 's'}, intake not measured and not included in calories`],
-                        ['Items with unknown calories', `${stats.unknownItems}${stats.unknownItems ? ', so logged totals are lower than true intake on those days' : ''}`],
+                        ['Items with unknown calories', `${stats.unknownItems}${stats.unknownItems ? ', so totals on those days are a known subtotal. The missing amount is not known' : ''}`],
                         ...(target ? ([['Daily target set by the family', `${target} kcal`]] as Array<[string, string]>) : []),
                       ]}
                     />
@@ -171,8 +200,8 @@ export function ReportPage() {
 
             {on.daily && (
               <Block title="Day by day (kcal logged)">
-                <DailyTable days={range.data.days} />
-                <p className="mt-2 text-[#4b5563]">A "+" after a total means some items that day had unknown calories, so the true figure is higher.</p>
+                <DailyTable days={dayRows} />
+                <p className="mt-2 text-[#4b5563]">A "+" after a total means some items that day had unknown calories. That total is a known subtotal: how much is missing is not known.</p>
               </Block>
             )}
 
@@ -247,7 +276,7 @@ function entryRows(e: Entry): string[] {
     const g = e.groups?.[it.group ?? 0];
     const fraction = g ? g.fraction : e.fractionEaten;
     const known = itemKnown(it);
-    return row(date, time, e.who, type, it.foodName, num(it.qty, 3), unitLabel(it.unit), fraction === undefined ? undefined : num(fraction, 3), known ? num(it.kcal * (fraction ?? 1)) : undefined, known ? 'yes' : 'no', it.estimated ? 'yes' : undefined);
+    return row(date, time, e.who, type, it.foodName, num(it.qty, 3), unitLabel(it.unit), fraction === undefined ? undefined : num(fraction, 3), known ? num(it.kcal * (fraction ?? 1)) : undefined, known ? 'yes' : 'no', it.estimated ? 'yes' : undefined, it.allergens.map((a) => ALLERGEN_LABELS[a]).join('; '), STATUS_WORDS[itemAllergenStatus(it)]);
   });
 }
 

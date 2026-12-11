@@ -1,18 +1,10 @@
-import type { Unit } from '@mbft/shared';
+import { readUsdaEnergy, reviewEnergy, type EnergyFlag, type Unit, type UsdaNutrientLike } from '@mbft/shared';
 import { config } from '../../config/index.js';
 import { AppError } from '../../middleware/index.js';
 
 const BASE = 'https://api.nal.usda.gov/fdc/v1';
 
-interface UsdaNutrient {
-  nutrientId?: number;
-  nutrientNumber?: string;
-  nutrientName?: string;
-  unitName?: string;
-  value?: number;
-  amount?: number;
-  nutrient?: { id?: number; number?: string; name?: string; unitName?: string };
-}
+type UsdaNutrient = UsdaNutrientLike & { nutrientName?: string; nutrient?: { id?: number; number?: string; name?: string; unitName?: string } };
 
 export interface UsdaSearchHit {
   fdcId: number;
@@ -20,21 +12,22 @@ export interface UsdaSearchHit {
   dataType: string;
   brandOwner?: string;
   kcalPer100g?: number;
+  /** True when the listed energy fails a plausibility check and must be compared with the label first. */
+  energyNeedsReview?: boolean;
 }
 
-function energyKcal(nutrients: UsdaNutrient[] = []): number | undefined {
-  // 1008 / "208" = Energy (kcal); Foundation foods sometimes only have Atwater energy 2047/2048
-  const ids = [1008, 2047, 2048];
-  for (const id of ids) {
-    const n = nutrients.find(
-      (x) =>
-        (x.nutrientId === id || x.nutrient?.id === id || (id === 1008 && (x.nutrientNumber === '208' || x.nutrient?.number === '208'))) &&
-        (x.unitName ?? x.nutrient?.unitName ?? 'KCAL').toUpperCase() === 'KCAL'
-    );
-    const v = n?.value ?? n?.amount;
-    if (typeof v === 'number') return v;
-  }
-  return undefined;
+/** What USDA lists, kept as received so a person can compare it with the package. */
+export interface UsdaSourceDetails {
+  kcalPer100g?: number;
+  kjPer100g?: number;
+  kcalNutrientId?: number;
+  fatG?: number;
+  carbG?: number;
+  proteinG?: number;
+  servingSize?: number;
+  servingSizeUnit?: string;
+  householdServing?: string;
+  labelKcalPerServing?: number;
 }
 
 // Note: upstream failures use 503, not 502/504. Cloudflare replaces a 502 from the origin with its own
@@ -87,7 +80,10 @@ export async function searchUsda(query: string): Promise<UsdaSearchHit[]> {
     description: f.description,
     dataType: f.dataType,
     brandOwner: f.brandOwner,
-    kcalPer100g: energyKcal(f.foodNutrients),
+    ...(() => {
+      const r = reviewEnergy(readUsdaEnergy(f.foodNutrients));
+      return { kcalPer100g: r.kcalPer100, ...(r.needsReview && r.kcalPer100 !== undefined ? { energyNeedsReview: true } : {}) };
+    })(),
   }));
 }
 
@@ -103,7 +99,18 @@ const PORTION_UNITS: Array<[RegExp, Unit]> = [
   [/\b(serving|container)\b/i, 'serving'],
 ];
 
-export async function getUsdaFood(fdcId: number): Promise<{ name: string; kcalPer100g: number; gramsPer: Partial<Record<Unit, number>> }> {
+export interface UsdaFood {
+  name: string;
+  /** Energy as USDA lists it (kJ converted only when kJ is all USDA gives). Undefined when USDA lists none. */
+  kcalPer100g?: number;
+  gramsPer: Partial<Record<Unit, number>>;
+  /** Why the energy needs checking against the label. Empty when nothing looks wrong. */
+  energyFlags: EnergyFlag[];
+  energyNeedsReview: boolean;
+  source: UsdaSourceDetails;
+}
+
+export async function getUsdaFood(fdcId: number): Promise<UsdaFood> {
   const f = await usdaFetch<{
     description: string;
     foodNutrients?: UsdaNutrient[];
@@ -114,7 +121,7 @@ export async function getUsdaFood(fdcId: number): Promise<{ name: string; kcalPe
     foodPortions?: Array<{ gramWeight?: number; amount?: number; modifier?: string; portionDescription?: string; measureUnit?: { name?: string } }>;
   }>(`/food/${fdcId}`, {});
 
-  let kcal = energyKcal(f.foodNutrients);
+  const facts = readUsdaEnergy(f.foodNutrients);
   const gramsPer: Partial<Record<Unit, number>> = {};
 
   for (const p of f.foodPortions ?? []) {
@@ -129,18 +136,39 @@ export async function getUsdaFood(fdcId: number): Promise<{ name: string; kcalPe
     }
   }
   // Branded foods: serving size in g plus household text like "1 pouch"
-  if (f.servingSize && /^g/i.test(f.servingSizeUnit ?? '') && f.householdServingFullText) {
+  const servingInGrams = !!f.servingSize && /^g/i.test(f.servingSizeUnit ?? '');
+  if (servingInGrams && f.householdServingFullText) {
     for (const [re, unit] of PORTION_UNITS) {
       if (re.test(f.householdServingFullText) && gramsPer[unit] === undefined) {
         const n = parseFloat(f.householdServingFullText) || 1;
-        gramsPer[unit] = Math.round((f.servingSize / n) * 100) / 100;
+        gramsPer[unit] = Math.round((f.servingSize! / n) * 100) / 100;
         break;
       }
     }
-    if (kcal === undefined && f.labelNutrients?.calories?.value !== undefined) {
-      kcal = (f.labelNutrients.calories.value / f.servingSize) * 100;
-    }
   }
-  if (kcal === undefined) throw new AppError('This USDA food has no calorie value', 422);
-  return { name: f.description, kcalPer100g: Math.round(kcal * 10) / 10, gramsPer };
+  // No energy nutrient at all: the label's calories per serving, when the serving is a weight
+  const labelKcal = f.labelNutrients?.calories?.value;
+  if (facts.kcalPer100 === undefined && facts.kjPer100 === undefined && servingInGrams && typeof labelKcal === 'number') {
+    facts.kcalPer100 = (labelKcal / f.servingSize!) * 100;
+  }
+  const review = reviewEnergy(facts);
+  return {
+    name: f.description,
+    ...(review.kcalPer100 !== undefined ? { kcalPer100g: Math.round(review.kcalPer100 * 10) / 10 } : {}),
+    gramsPer,
+    energyFlags: review.flags,
+    energyNeedsReview: review.needsReview,
+    source: {
+      kcalPer100g: facts.kcalNutrientId ? facts.kcalPer100 : undefined,
+      kjPer100g: facts.kjPer100,
+      kcalNutrientId: facts.kcalNutrientId,
+      fatG: facts.fatG,
+      carbG: facts.carbG,
+      proteinG: facts.proteinG,
+      servingSize: f.servingSize,
+      servingSizeUnit: f.servingSizeUnit,
+      householdServing: f.householdServingFullText,
+      labelKcalPerServing: typeof labelKcal === 'number' ? labelKcal : undefined,
+    },
+  };
 }

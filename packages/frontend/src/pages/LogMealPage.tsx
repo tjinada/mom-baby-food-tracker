@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Bookmark, Calculator, Check, CookingPot, HelpCircle, Minus, Plus, RotateCcw, ScanBarcode, Search, Trash2 } from 'lucide-react';
+import { AlertCircle, Bookmark, Calculator, Check, ChevronRight, CookingPot, HelpCircle, Minus, Pencil, Plus, RotateCcw, ScanBarcode, Search, Trash2 } from 'lucide-react';
 import {
   ALLERGENS,
   COUNT_UNITS,
@@ -30,11 +30,12 @@ import { apiClient, getErrorMessage } from '@/api/client';
 import { keys, useEntry, useFoods, useRecentEntries, useSavedMeals, useSettings, useWrite } from '@/api/hooks';
 import { defaultEntryTime, formatDate, formatTime, fromLocalInput, localDate, toLocalInput } from '@/lib/dates';
 import { clearDraft, loadDraft, newClientId, saveDraft } from '@/lib/drafts';
-import { allergenLabel, kcal, num, parseAmount, qtyText, unitLabel } from '@/lib/format';
+import { MEASURE_NOTE, allergenLabel, kcal, num, parseAmount, qtyText, unitLabel } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { FoodForm, type FoodFormProps } from '@/components/FoodForm';
 import { BarcodeScanner, productToInitial } from '@/components/BarcodeScanner';
-import { AllergenChips, Badge, Disclosure, ErrorText, Field, FieldError, PageHeader, Segmented, Sheet, Skeleton, Spinner, StickyActions } from '@/components/ui';
+import { UsdaLookup } from '@/components/UsdaLookup';
+import { AllergenChips, AllergenSummary, Badge, Disclosure, ErrorText, Field, FieldError, PageHeader, Segmented, Sheet, Skeleton, Spinner, StickyActions } from '@/components/ui';
 import { promptDialog, toast } from '@/components/feedback';
 
 const FRACTIONS = [
@@ -79,6 +80,9 @@ interface MealDraft {
   overrides: Record<string, AllergenOverride>;
   clientId: string;
   time: string;
+  /** True while the share eaten has not been chosen yet (a draft from a saved or repeated meal). */
+  portionAsked?: boolean;
+  prepFrom?: 'saved' | 'repeat';
 }
 
 const draftKey = (who: Who) => `meal-${who}`;
@@ -91,7 +95,6 @@ export function LogMealPage() {
   const recipeId = params.get('recipe') ?? undefined;
   const [recipeName, setRecipeName] = useState('');
   const [recipeBusy, setRecipeBusy] = useState(false);
-  const [dropYield, setDropYield] = useState(false);
   const navigate = useNavigate();
   const qc = useQueryClient();
 
@@ -117,6 +120,10 @@ export function LogMealPage() {
   // Until the bowl size is typed, loaded or restored, it follows the ingredients added up
   const [prepTouched, setPrepTouched] = useState(false);
   const setPrepQty = (v: string) => { setPrepQtyRaw(v); setPrepTouched(v.trim() !== ''); };
+  // A draft opened from a saved meal or an earlier meal: the share eaten is for the person to say, never assumed
+  const [portionAsked, setPortionAsked] = useState(false);
+  // Where a prefilled prepared amount came from, shown until it is edited
+  const [prepFrom, setPrepFrom] = useState<'saved' | 'repeat'>();
   const [eatenQty, setEatenQty] = useState('');
   // The list box is for pasting a texted note; adding by search is the main way
   const [pasteOpen, setPasteOpen] = useState(false);
@@ -151,6 +158,8 @@ export function LogMealPage() {
     setNotes(d.notes ?? '');
     setOverrides(d.overrides ?? {});
     setClientId(d.clientId ?? newClientId());
+    setPortionAsked(!!d.portionAsked);
+    setPrepFrom(d.prepFrom);
     if (d.time) setTime(d.time);
     dirty.current = true;
   };
@@ -203,9 +212,23 @@ export function LogMealPage() {
     setManual(Object.fromEntries(repeating.items.map((i, n) => [raws[n], i] as const).filter(([, i]) => i.manualKcal).map(([r, i]) => [r, i.kcal])));
     // The amount eaten is for the person to choose again: it is not carried over
     setSeparate(Object.fromEntries(repeating.items.map((i, n) => [raws[n], i] as const).filter(([, i]) => (i.group ?? 0) > 0).map(([r]) => [r, 1])));
-    setBowlMode('fraction');
+    // What was made can be the same again, so a measured prepared amount comes along, marked as copied and open to change.
+    // What was eaten never does: it has to be entered for this meal.
+    const made = (repeating.groups ?? [])[0]?.prepared;
+    if (repeating.who === 'baby' && made && made.qty > 0 && AMOUNT_UNITS.includes(made.unit)) {
+      setBowlMode('amount');
+      setPrepQty(String(made.qty));
+      setAmountUnit(made.unit);
+      setPrepFrom('repeat');
+    } else {
+      setBowlMode('fraction');
+      setPrepQty('');
+      setPrepFrom(undefined);
+    }
+    setEatenQty('');
     setFraction(1);
     setCustomPct('');
+    setPortionAsked(repeating.who === 'baby');
     setPendingDraft(undefined);
     setRepeatedFrom(repeating._id);
     dirty.current = true;
@@ -223,6 +246,8 @@ export function LogMealPage() {
         setRecipeName(m.name);
         setBowlMode('fraction');
         setFraction(1);
+        setPortionAsked(false);
+        setPrepFrom(undefined);
         dirty.current = false;
       }
     }
@@ -245,11 +270,16 @@ export function LogMealPage() {
       setPrepQty(String(m.yield.qty));
       setEatenQty('');
       setAmountUnit(m.yield.unit);
+      setPrepFrom('saved');
     } else {
       setBowlMode('fraction');
+      setPrepQty('');
+      setEatenQty('');
       setFraction(1);
       setCustomPct('');
+      setPrepFrom(undefined);
     }
+    setPortionAsked(m.who === 'baby');
     dirty.current = true;
   };
 
@@ -309,7 +339,8 @@ export function LogMealPage() {
     bowlMode === 'amount'
       ? { kind: 'bowl', fraction: 1, prepared: { qty: prep ?? 0, unit: amountUnit }, eaten: { qty: eatenAmt ?? -1, unit: amountUnit } }
       : { kind: 'bowl', fraction: customPct.trim() !== '' ? (pct === undefined ? -1 : pct / 100) : fraction };
-  const amountIncomplete = isBaby && bowlMode === 'amount' && bowlLines.length > 0 && (prep === undefined || eatenAmt === undefined);
+  const portionUnanswered = isBaby && !recipeId && portionAsked && bowlMode === 'fraction' && customPct.trim() === '' && bowlLines.length > 0;
+  const amountIncomplete = (isBaby && bowlMode === 'amount' && bowlLines.length > 0 && (prep === undefined || eatenAmt === undefined)) || portionUnanswered;
 
   const body: EntryBody = useMemo(() => {
     const sepIndex = new Map(sepLines.map((l, i) => [l.raw, i + 1]));
@@ -366,8 +397,8 @@ export function LogMealPage() {
   useEffect(() => {
     if (editId || recipeId || !dirty.current) return;
     if (!text.trim()) return clearDraft(draftKey(who));
-    saveDraft<MealDraft>(draftKey(who), { who, text, pins, manual, separate, bowlMode, fraction, customPct, prepQty, eatenQty, amountUnit, notes, overrides, clientId, time });
-  }, [editId, who, text, pins, manual, separate, bowlMode, fraction, customPct, prepQty, eatenQty, amountUnit, notes, overrides, clientId, time]);
+    saveDraft<MealDraft>(draftKey(who), { who, text, pins, manual, separate, bowlMode, fraction, customPct, prepQty, eatenQty, amountUnit, notes, overrides, clientId, time, portionAsked, prepFrom });
+  }, [editId, who, text, pins, manual, separate, bowlMode, fraction, customPct, prepQty, eatenQty, amountUnit, notes, overrides, clientId, time, portionAsked, prepFrom]);
 
   const touch = () => {
     dirty.current = true;
@@ -385,6 +416,7 @@ export function LogMealPage() {
     setError(undefined);
     if (!lines.length) return setError('Add at least one food.');
     if (isBaby && needsPrep.length) return setError('Choose prepared or powder for the formula line first.');
+    if (portionUnanswered) return setError('Choose how much of it was eaten. This is a copy, so the amount eaten is not carried over.');
     if (amountIncomplete) return setError('Enter both the prepared and the eaten amount, or switch to a fraction.');
     if (blocking.length) return setError(blocking[0].message);
     try {
@@ -410,19 +442,23 @@ export function LogMealPage() {
     }
   };
 
-  const recipeYield = recipeId ? saved.find((x) => x._id === recipeId)?.yield : undefined;
+  const recipeMeal = recipeId ? saved.find((x) => x._id === recipeId) : undefined;
+  const recipeTextChanged = !!recipeMeal && lines.map((l) => l.raw).join('\n') !== recipeMeal.text.trim();
   const saveRecipe = async () => {
-    const m = saved.find((x) => x._id === recipeId);
+    const m = recipeMeal;
     if (!m || recipeBusy) return;
     setError(undefined);
     if (!recipeName.trim()) return setError('Give the meal a name.');
     if (!lines.length) return setError('Add at least one ingredient.');
+    // The typical prepared amount is optional. It is kept exactly as typed and never worked out from the ingredients.
+    const typed = prepTouched ? prepQty.trim() : '';
+    const y = typed ? parseAmount(typed) : undefined;
+    if (typed && !(y !== undefined && y > 0)) return setError('The typical prepared amount must be a number above 0, or left empty.');
     setRecipeBusy(true);
     try {
       const usedPins = Object.fromEntries(lines.filter((l) => pins[l.raw]).map((l) => [l.raw, pins[l.raw]]));
-      // A batch size typed for the old ingredients would be wrong for the new ones, so the total goes back to the ingredients added up
       const nextText = lines.map((l) => l.raw).join('\n');
-      await apiClient.put(`/meals/saved/${m._id}`, { name: recipeName.trim(), who: m.who, text: nextText, pins: usedPins, ...(m.yield && (dropYield || nextText !== m.text.trim()) ? { yield: null } : {}) });
+      await apiClient.put(`/meals/saved/${m._id}`, { name: recipeName.trim(), who: m.who, text: nextText, pins: usedPins, ...(m.who === 'baby' ? { yield: y ? { qty: y, unit: amountUnit } : null } : {}) });
       await qc.invalidateQueries({ queryKey: keys.saved });
       toast(`Saved “${recipeName.trim()}”`);
       navigate('/foods?tab=meals');
@@ -590,6 +626,9 @@ export function LogMealPage() {
           <p className="text-sm">
             <span className="font-semibold">Unsaved {isBaby ? 'meal' : "mom's meal"} from {formatTime(pendingDraft.savedAt)}.</span>{' '}
             <span className="text-slate-600">{pendingDraft.data.text.split('\n')[0]}{pendingDraft.data.text.includes('\n') ? '…' : ''}</span>
+            {pendingDraft.data.time && pendingDraft.data.time.slice(0, 10) !== time.slice(0, 10) && (
+              <span className="block text-slate-700" data-draft-day>It was started for {formatDate(pendingDraft.data.time.slice(0, 10), { weekday: 'short', month: 'short', day: 'numeric' })}. Restoring it keeps that date and time, which you can change.</span>
+            )}
           </p>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" className="btn-secondary" onClick={() => { clearDraft(draftKey(who)); setPendingDraft(undefined); }}>
@@ -604,7 +643,13 @@ export function LogMealPage() {
 
       {repeatedFrom && repeating && !editId && (
         <p role="status" className="rounded-2xl bg-elevated/60 p-3 text-[13px] text-slate-700 ring-1 ring-slate-200">
-          A copy of the {formatTime(repeating.time)} meal from {formatDate(repeating.time, { month: 'short', day: 'numeric' })}. Nothing is logged until you press Log. Check the time and how much was eaten. Calories are worked out from your foods as they are now.
+          A copy of the {formatTime(repeating.time)} meal from {formatDate(repeating.time, { month: 'short', day: 'numeric' })}. Nothing is logged until you press Log, and the earlier meal is not changed. {prepFrom === 'repeat' ? 'The prepared amount is copied. ' : ''}How much was eaten is not copied: enter it for this meal. Calories are worked out from your foods as they are now.
+        </p>
+      )}
+
+      {usedSavedId && !recipeId && !editId && !repeatedFrom && isBaby && portionAsked && (
+        <p role="status" className="rounded-2xl bg-elevated/60 p-3 text-[13px] text-slate-700 ring-1 ring-slate-200" data-saved-draft>
+          New draft from the saved meal “{saved.find((x) => x._id === usedSavedId)?.name}”. Nothing is logged yet. {prepFrom === 'saved' ? 'The prepared amount comes from the saved meal. ' : ''}Enter how much was eaten.
         </p>
       )}
 
@@ -683,7 +728,7 @@ export function LogMealPage() {
                   {l.unsure ? (
                     <Badge tone="warn" icon={<HelpCircle className="h-3 w-3" aria-hidden />}>Not sure</Badge>
                   ) : l.finalAllergens.length ? (
-                    <AllergenChips allergens={l.finalAllergens} tone={l.reviewed ? 'confirmed' : 'inferred'} className="justify-end" />
+                    <AllergenChips allergens={l.finalAllergens} tone={l.reviewed ? 'confirmed' : 'inferred'} detail className="justify-end" />
                   ) : (
                     <span className="text-[13px] text-slate-600">{l.reviewed ? 'No allergens, checked' : 'None found, not checked'}</span>
                   )}
@@ -707,7 +752,7 @@ export function LogMealPage() {
       )}
 
       {!isBaby && lines.length > 0 && (
-        <p className="hint -mt-2">Dashed tags are the app's guess from the words. A tick means you checked that line.</p>
+        <p className="hint -mt-2">“Suggested” tags are the app's guess from the words. “Checked” means you reviewed that line. Tap a line to check it.</p>
       )}
 
       {isBaby && lines.length > 0 && (
@@ -729,13 +774,32 @@ export function LogMealPage() {
             </div>
           ) : null}
 
-          {recipeId && recipeYield && !dropYield && (
-            <div className="flex flex-col gap-1">
-              <p className="text-sm text-slate-700">This meal has a fixed batch size of {num(recipeYield.qty, 2)} {unitLabel(recipeYield.unit)}. It is removed if you change the ingredients, so the total follows them.</p>
-              <button type="button" className="btn-ghost min-h-[44px] self-start text-sm" onClick={() => { touch(); setDropYield(true); }}>
-                Remove the batch size
-              </button>
-            </div>
+          {recipeId && (
+            <section className="card flex flex-col gap-2 p-4" aria-label="Typical prepared amount" data-recipe-yield>
+              <div className="flex items-baseline justify-between gap-2">
+                <h2 className="section-title">Typical prepared amount</h2>
+                <span className="text-[13px] text-slate-600">Optional</span>
+              </div>
+              <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-2">
+                <Field label="Amount">
+                  <input className="input num h-12" inputMode="decimal" value={prepTouched ? prepQty : ''} onChange={(e) => { touch(); setPrepQty(e.target.value); }} placeholder={autoPrep !== undefined ? `e.g. ${num(autoPrep, 2)}` : 'e.g. 6'} />
+                </Field>
+                <Field label="Unit">
+                  <select className="input h-12 px-2" value={amountUnit} onChange={(e) => { touch(); setAmountUnit(e.target.value as Unit); }}>
+                    {AMOUNT_UNITS.map((u) => (
+                      <option key={u} value={u}>{unitLabel(u)}</option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+              <p className="hint">
+                How much the finished bowl usually makes. It fills in the prepared amount of the next draft, where you can still change it. It is not a record of what was made or eaten on any day. Leave it empty to say what share was eaten instead.
+                {autoPrep !== undefined ? ` The ingredients add up to ${num(autoPrep, 2)} ${unitLabel(amountUnit)}.` : ''}
+              </p>
+              {recipeTextChanged && prepTouched && prepQty.trim() !== '' && (
+                <p role="status" className="text-[13px] font-medium text-amber-900" data-yield-review>You changed the ingredients. Check that this amount still fits.</p>
+              )}
+            </section>
           )}
           {recipeId && (
             <p className="num text-sm text-slate-700">Whole recipe: {kcal(bowlWhole)} kcal{lines.some((l) => l.finalKcal === undefined) ? ' known' : ''}</p>
@@ -758,7 +822,7 @@ export function LogMealPage() {
               {bowlMode === 'fraction' ? (
                 <div className="grid grid-cols-5 gap-1.5">
                   <div className="col-span-4">
-                    <Segmented label="Share of the bowl eaten" options={FRACTIONS} value={customPct.trim() ? undefined : fraction} onChange={(f) => { touch(); setFraction(f); setCustomPct(''); }} />
+                    <Segmented label="Share of the bowl eaten" options={FRACTIONS} value={customPct.trim() || portionAsked ? undefined : fraction} onChange={(f) => { touch(); setFraction(f); setCustomPct(''); setPortionAsked(false); }} />
                   </div>
                   <input
                     className={cn('num min-h-[44px] min-w-0 rounded-xl bg-surface text-center text-base text-slate-900 ring-1 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-500', customPct ? 'ring-primary-500' : 'ring-slate-300')}
@@ -774,7 +838,7 @@ export function LogMealPage() {
                 <>
                   <div className="grid grid-cols-2 items-end gap-2">
                     <Field label="Prepared amount">
-                      <input className="input num h-12" inputMode="decimal" value={prepText} onChange={(e) => { touch(); setPrepQtyRaw(e.target.value); setPrepTouched(true); }} placeholder="8" />
+                      <input className="input num h-12" inputMode="decimal" value={prepText} onChange={(e) => { touch(); setPrepQtyRaw(e.target.value); setPrepTouched(true); setPrepFrom(undefined); }} placeholder="8" />
                     </Field>
                     <Field label="Consumed amount">
                       <input className="input num h-12" inputMode="decimal" value={eatenQty} aria-invalid={!!groupProblem(0) || undefined} onChange={(e) => { touch(); setEatenQty(e.target.value); }} placeholder="4" />
@@ -809,28 +873,13 @@ export function LogMealPage() {
                     <div className="h-full rounded-full bg-solid" style={{ width: `${Math.min(100, Math.max(0, bowlFraction * 100))}%` }} />
                   </div>
                   <p className="num flex flex-wrap justify-between gap-x-3 text-sm text-slate-700">
-                    <span>{num(eatenAmt, 2)} of {num(prep, 2)} {unitLabel(amountUnit)} eaten · {num(bowlFraction * 100, 1)}% of the prepared amount</span>
+                    <span>{num(eatenAmt, 2)} of {num(prep, 2)} {unitLabel(amountUnit)} eaten · {num(bowlFraction * 100, 1)}%</span>
                     <span className="text-slate-600">{num(Math.max(0, prep - eatenAmt), 2)} {unitLabel(amountUnit)} not eaten</span>
                   </p>
                 </>
               )}
-              {bowlMode === 'amount' && (
-                <p className="hint">
-                  {!prepTouched && autoPrep !== undefined
-                    ? `The prepared amount is filled in from the ingredients added up (${num(autoPrep, 2)} ${unitLabel(amountUnit)}). If you measured the finished food, type that instead. It is everything that was made, not only what went into his bowl.`
-                    : prepTouched && autoPrep !== undefined && prep !== undefined && prep < autoPrep
-                      ? `The ingredients add up to ${num(autoPrep, 2)} ${unitLabel(amountUnit)}, and you entered less. The prepared amount is everything that was made, not only the part you served him.`
-                      : prepTouched && autoPrep !== undefined && prep !== autoPrep
-                        ? `The ingredients add up to ${num(autoPrep, 2)} ${unitLabel(amountUnit)}. You entered a different prepared amount, and that is what is used.`
-                        : 'Enter how much food was made in total, in the same unit you counted what he ate.'}{' '}
-                  The calories are shared evenly through the food, so this suits a well mixed bowl.
-                </p>
-              )}
-              {bowlMode === 'amount' && autoPrep !== undefined && prepTouched && prep !== autoPrep && (
-                <button type="button" className="btn-ghost min-h-[44px] self-start text-sm" onClick={() => { touch(); setPrepQty(''); }}>
-                  Use {num(autoPrep, 2)} {unitLabel(amountUnit)} from the ingredients
-                </button>
-              )}
+              {bowlMode === 'amount' && <PreparedNote autoPrep={autoPrep} prep={prep} prepTouched={prepTouched} eaten={eatenAmt} unit={amountUnit} copied={prepFrom} onUseSum={() => { touch(); setPrepQty(''); setPrepFrom(undefined); }} />}
+              {portionUnanswered && <p className="hint" data-portion-ask>Choose a share, or switch to “By amount”. Nothing is assumed for a copied meal.</p>}
             </section>
           )}
 
@@ -851,7 +900,7 @@ export function LogMealPage() {
               <div>
                 <p className="eyebrow">{unknown ? 'Known calories eaten' : entry.kcalEstimated ? 'Estimated calories eaten' : 'Calories eaten'}</p>
                 <p className="num text-[28px] font-bold leading-tight text-primary-700">{amountIncomplete ? '–' : `${kcal(entry.totalKcal)} kcal`}</p>
-                {amountIncomplete && <p className="text-[13px] text-slate-600">Enter the prepared and eaten amounts above.</p>}
+                {amountIncomplete && <p className="text-[13px] text-slate-600">{portionUnanswered ? 'Not calculated yet. Choose how much was eaten above.' : 'Enter the prepared and eaten amounts above.'}</p>}
               </div>
               <div className="flex flex-col items-end gap-1">
                 {unknown > 0 && <Badge tone="warn">+ {unknown} unknown</Badge>}
@@ -879,6 +928,7 @@ export function LogMealPage() {
                   );
                 })}
                 {!amountIncomplete && <li className="num border-t border-slate-200 pt-2 font-semibold text-slate-900">Total {num(entry.totalKcal, 1)} kcal, shown as {entry.kcalEstimated ? 'about ' : ''}{kcal(entry.totalKcal)}</li>}
+                {entry.items.some((it) => ['tbsp', 'tsp', 'cup', 'oz'].includes(it.unit)) && <li className="text-slate-600" data-measure-note>{MEASURE_NOTE}</li>}
                 {!amountIncomplete && entry.items.length > 1 && <li className="text-slate-600">Every line is kept at full precision and rounded only when shown, so rounded lines can add up to 1 more or less than the total.</li>}
               </ul>
             </Disclosure>
@@ -906,10 +956,17 @@ export function LogMealPage() {
         </Field>
       </div>
 
-      {allergens.length > 0 && (
-        <p className="flex flex-wrap items-center gap-1.5 text-[13px] text-slate-700">
-          Contains: <AllergenChips allergens={allergens} />
-        </p>
+      {lines.length > 0 && (allergens.length > 0 || !isBaby || entry.items.some((i) => i.allergensUnsure)) && (
+        <section className="card flex flex-col gap-2 p-4" aria-label="Recorded allergen tags">
+          <h2 className="section-title">Recorded allergen tags</h2>
+          <AllergenSummary items={entry.items} />
+          {!isBaby && (
+            <button type="button" className="min-h-[44px] self-start text-sm font-semibold text-primary-700" onClick={() => { const el = document.querySelector<HTMLElement>('#meal-rows button'); el?.scrollIntoView({ block: 'center' }); el?.focus(); }}>
+              Review foods above
+            </button>
+          )}
+          <p className="hint">Checked means the tags were reviewed, by you on this line or on the saved food. Suggested tags come from the name only. A food with no tag is not shown to be free of allergens, and timing does not establish a cause.</p>
+        </section>
       )}
 
       {lines.length > 0 && !recipeId && (
@@ -949,6 +1006,8 @@ export function LogMealPage() {
                 ? 'Log meal'
                 : unknown
                   ? 'Save with unknown calories'
+                  : portionUnanswered
+                    ? 'Choose how much was eaten'
                   : amountIncomplete
                     ? 'Log meal'
                     : `Log meal · ${kcal(entry.totalKcal)} kcal`}
@@ -1249,7 +1308,13 @@ const isSpoon = (u: Unit) => u === 'tbsp' || u === 'tsp';
  * Build a meal: pick several foods in one go and set each amount with − and +.
  * Nothing reaches the meal until "Add" is pressed, and the meal behind this sheet is left as it is.
  */
-function AddIngredientSheet({ open, foods, onClose, onAdd }: { open: boolean; foods: Food[]; onClose: () => void; onAdd: (items: Array<{ text: string; foodId: string }>) => void }) {
+/**
+ * Pick several foods at once. A food that is not in the list yet can be scanned, looked up or typed in from here:
+ * the tools open inside this sheet, and the search words, the picked foods and their amounts are all still here afterwards.
+ * A food made this way is only shown at the top of the list. It joins the meal when the person adds it, like any other.
+ * Only the search words go to USDA, and only the photographed package goes to the label reader: nothing about the meal does.
+ */
+function AddIngredientSheet({ open, foods, onClose, onAdd }: { open: boolean; foods: Food[]; onClose: () => void; onAdd: (items: Array<{ text: string; foodId?: string }>) => void }) {
   const qc = useQueryClient();
   const { data: recent = [] } = useRecentEntries(14);
   const [q, setQ] = useState('');
@@ -1258,6 +1323,26 @@ function AddIngredientSheet({ open, foods, onClose, onAdd }: { open: boolean; fo
   const [detail, setDetail] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [tool, setTool] = useState<'scan' | 'usda' | 'manual'>();
+  const [creating, setCreating] = useState<FoodFormProps['initial']>();
+  // Foods made from this sheet, newest first, and typed names to sort out in the meal itself
+  const [added, setAdded] = useState<string[]>([]);
+  const [drafts, setDrafts] = useState<string[]>([]);
+  const term0 = q.trim();
+  const titled = term0.replace(/^\w/, (c) => c.toUpperCase());
+
+  const backToPicker = () => {
+    setTool(undefined);
+    setCreating(undefined);
+  };
+  /** A food was saved, imported or recognised: come back to the same list with it on top. It is not picked for the person. */
+  const returnWith = async (f: Food) => {
+    await qc.invalidateQueries({ queryKey: keys.foods });
+    setAdded((a) => [f._id, ...a.filter((id) => id !== f._id)]);
+    backToPicker();
+    toast(`${f.name} is in your foods. Tap + to add it to this meal.`);
+    window.setTimeout(() => document.querySelector<HTMLElement>(`[data-just-added="${f._id}"] button`)?.focus(), 80);
+  };
 
   // The amount and unit each food was last logged with, newest first
   const last = useMemo(() => {
@@ -1276,6 +1361,10 @@ function AddIngredientSheet({ open, foods, onClose, onAdd }: { open: boolean; fo
     setSel({});
     setDetail(undefined);
     setError(undefined);
+    setTool(undefined);
+    setCreating(undefined);
+    setAdded([]);
+    setDrafts([]);
     setTab(recentFoods.length ? 'recent' : 'all');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -1322,24 +1411,28 @@ function AddIngredientSheet({ open, foods, onClose, onAdd }: { open: boolean; fo
 
   const list = useMemo(() => {
     const term = q.trim().toLowerCase();
+    const fresh = added.map((id) => foods.find((f) => f._id === id)).filter((f): f is Food => !!f);
     if (term) {
-      return foods
+      const hits = foods
         .map((f) => ({ f, s: Math.max(...[f.name, ...f.aliases].map((n) => Math.max(matchScore(term, n), n.toLowerCase().includes(term) ? 0.7 : 0))) }))
-        .filter((x) => x.s > 0.2)
+        .filter((x) => x.s > 0.2 && !fresh.includes(x.f))
         .sort((a, b) => b.s - a.s)
         .slice(0, 30)
         .map((x) => x.f);
+      return [...fresh, ...hits];
     }
-    const pool = tab === 'recent' ? recentFoods : tab === 'favorites' ? foods.filter((f) => f.favorite) : [...foods].filter((f) => f.name !== 'Water').sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite) || a.name.localeCompare(b.name));
+    const pool0 = tab === 'recent' ? recentFoods : tab === 'favorites' ? foods.filter((f) => f.favorite) : [...foods].filter((f) => f.name !== 'Water').sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite) || a.name.localeCompare(b.name));
+    const pool = pool0.filter((f) => !fresh.includes(f));
     // Foods already picked stay in view whichever tab is open
-    const picked = foods.filter((f) => sel[f._id] && !pool.includes(f));
-    return [...picked, ...pool].slice(0, 60);
+    const picked = foods.filter((f) => sel[f._id] && !pool.includes(f) && !fresh.includes(f));
+    return [...fresh, ...picked, ...pool].slice(0, 60);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, tab, foods, recentFoods, Object.keys(sel).join(',')]);
+  }, [q, tab, foods, recentFoods, Object.keys(sel).join(','), added.join(',')]);
 
   const chosen = foods.filter((f) => sel[f._id]);
   const totals = chosen.map((f) => kcalOf(f, sel[f._id]));
-  const ready = chosen.length > 0 && totals.every((k) => k !== undefined);
+  const ready = chosen.length + drafts.length > 0 && totals.every((k) => k !== undefined);
+  const picks = chosen.length + drafts.length;
   const sum = totals.reduce<number>((a, k) => a + (k ?? 0), 0);
   const anyEstimate = chosen.some((f) => f.estimated);
 
@@ -1351,7 +1444,7 @@ function AddIngredientSheet({ open, foods, onClose, onAdd }: { open: boolean; fo
       const weigh = chosen.filter((f) => needsWeight(f, sel[f._id].unit));
       for (const f of weigh) await apiClient.put(`/foods/${f._id}`, { gramsPer: { ...f.gramsPer, [sel[f._id].unit]: parseAmount(sel[f._id].spoonG) } });
       if (weigh.length) await qc.invalidateQueries({ queryKey: keys.foods });
-      onAdd(chosen.map((f) => ({ text: `${num(parseAmount(sel[f._id].qty)!, 2)} ${sel[f._id].unit} ${f.name}`, foodId: f._id })));
+      onAdd([...chosen.map((f) => ({ text: `${num(parseAmount(sel[f._id].qty)!, 2)} ${sel[f._id].unit} ${f.name}`, foodId: f._id })), ...drafts.map((d) => ({ text: `1 tbsp ${d}` }))]);
     } catch (e) {
       setError(getErrorMessage(e));
     } finally {
@@ -1366,7 +1459,34 @@ function AddIngredientSheet({ open, foods, onClose, onAdd }: { open: boolean; fo
   };
 
   return (
-    <Sheet open={open} onClose={onClose} title="Add ingredients" subtitle="Pick as many as you need, then add them together" full>
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title={creating ? 'New food' : tool === 'scan' ? 'Add from a package' : tool === 'usda' ? 'USDA food database' : 'Add ingredients'}
+      subtitle={tool || creating ? `Your meal and the ${chosen.length ? `${chosen.length} ingredient${chosen.length === 1 ? '' : 's'} you picked` : 'ingredient list'} are kept. Nothing is added to the meal from here.` : 'Pick as many as you need, then add them together'}
+      full
+    >
+      {(tool || creating) && (
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain pb-2" data-picker-tool={creating ? 'manual' : tool}>
+          {creating ? (
+            <FoodForm key={`${creating.barcode ?? ''}-${creating.name ?? ''}`} initial={creating} onCancel={backToPicker} onSaved={returnWith} />
+          ) : tool === 'scan' ? (
+            <BarcodeScanner
+              onResult={(r) => (r.found === 'food' ? void returnWith(r.food) : setCreating(productToInitial(r.product, term0.toLowerCase() || undefined)))}
+              onNotFound={(code) => setCreating({ ...(term0 ? { name: titled } : {}), barcode: code })}
+              onManual={() => setCreating(term0 ? { name: titled } : {})}
+            />
+          ) : (
+            <UsdaLookup query={term0} onImported={returnWith} onOpenExisting={(id) => { const f = foods.find((x) => x._id === id); if (f) void returnWith(f); }} />
+          )}
+          {!creating && (
+            <button type="button" className="btn-secondary shrink-0" onClick={backToPicker}>
+              Back to ingredients
+            </button>
+          )}
+        </div>
+      )}
+      <div className={cn('flex min-h-0 flex-1 flex-col', (tool || creating) && 'hidden')}>
       <label className="relative block shrink-0">
         <span className="sr-only">Search your foods</span>
         <Search className="absolute left-3 top-3.5 h-5 w-5 text-slate-400" aria-hidden />
@@ -1386,10 +1506,10 @@ function AddIngredientSheet({ open, foods, onClose, onAdd }: { open: boolean; fo
           const p = sel[f._id];
           const amount = p ? parseAmount(p.qty) : undefined;
           return (
-            <li key={f._id} className={cn('rounded-2xl ring-1', p ? 'bg-elevated/60 ring-primary-500/60' : 'ring-slate-200')}>
+            <li key={f._id} data-just-added={added.includes(f._id) ? f._id : undefined} className={cn('rounded-2xl ring-1', p ? 'bg-elevated/60 ring-primary-500/60' : 'ring-slate-200')}>
               <div className="flex min-h-[56px] items-center gap-2 px-3 py-1.5">
                 <div className="min-w-0 flex-1">
-                  <p className="break-words text-[15px] font-medium leading-snug">{f.name}</p>
+                  <p className="break-words text-[15px] font-medium leading-snug">{f.name}{added.includes(f._id) && <> <Badge tone="info">Just added</Badge></>}</p>
                   <p className="num text-[13px] text-slate-600">{perLabel(f)}{f.estimated ? ' · typical value' : ''}</p>
                 </div>
                 {p ? (
@@ -1452,21 +1572,60 @@ function AddIngredientSheet({ open, foods, onClose, onAdd }: { open: boolean; fo
             </li>
           );
         })}
-        {list.length === 0 && (
+        {drafts.map((d) => (
+          <li key={`draft-${d}`} data-draft-line className="flex min-h-[56px] items-center gap-2 rounded-2xl bg-elevated/60 px-3 py-1.5 ring-1 ring-primary-500/60">
+            <div className="min-w-0 flex-1">
+              <p className="break-words text-[15px] font-medium leading-snug">{d}</p>
+              <p className="text-[13px] text-slate-600">Typed name. Its amount and calories are set in the meal, and stay unknown until then.</p>
+            </div>
+            <button type="button" className="min-h-[44px] px-1 text-sm font-semibold text-red-700" aria-label={`Remove ${d}`} onClick={() => setDrafts((x) => x.filter((y) => y !== d))}>
+              Remove
+            </button>
+          </li>
+        ))}
+        {list.length === 0 && !term0 && (
           <li className="px-1 py-3 text-sm text-slate-600">
-            {q.trim() ? `Nothing in your foods matches “${q}”. Close this and use “Paste or type a list” to type it, or add the food from the Foods tab, where you can also search USDA or photograph a label.` : tab === 'recent' ? 'Nothing logged in the last 14 days. Try All foods.' : tab === 'favorites' ? 'No favourites yet. Star a food in the Foods tab.' : 'No foods yet.'}
+            {tab === 'recent' ? 'Nothing logged in the last 14 days. Try All foods.' : tab === 'favorites' ? 'No favourites yet. Star a food in the Foods tab.' : 'No foods yet. Search for a name to add one.'}
+          </li>
+        )}
+        {term0 && (
+          <li className="flex flex-col gap-2 pt-1" data-no-match={list.length === 0 ? 'none' : 'some'}>
+            <div className="px-1">
+              <p className="text-[15px] font-semibold" role="status">{list.length === 0 ? 'No matching food' : 'Not in the list?'}</p>
+              <p className="text-[13px] text-slate-600">
+                {chosen.length ? `Your ${chosen.length} selected ingredient${chosen.length === 1 ? '' : 's'} and ${chosen.length === 1 ? 'its amount stays' : 'their amounts stay'} in this meal.` : 'Add “' + term0 + '” without leaving this meal.'}
+              </p>
+            </div>
+            <div className="flex flex-col gap-1.5" role="group" aria-label={`Ways to add ${term0}`}>
+              {([
+                { key: 'scan', icon: ScanBarcode, title: 'Scan package', sub: 'Barcode or a photo of the nutrition label', go: () => setTool('scan') },
+                { key: 'usda', icon: Search, title: 'Search USDA', sub: `Looks up “${term0}” only, then you review it`, go: () => setTool('usda') },
+                { key: 'manual', icon: Plus, title: 'Add food manually', sub: 'Starts with this name filled in', go: () => { setTool('manual'); setCreating({ name: titled }); } },
+                { key: 'draft', icon: Pencil, title: 'Use as ingredient draft', sub: 'Goes in by name. Calories stay unknown until you resolve it.', go: () => { setDrafts((x) => (x.some((y) => y.toLowerCase() === term0.toLowerCase()) ? x : [...x, term0])); setQ(''); } },
+              ] as const).map((a) => (
+                <button key={a.key} type="button" data-missing-action={a.key} className="flex min-h-[56px] w-full items-center gap-3 rounded-2xl bg-surface px-3 py-2 text-left ring-1 ring-slate-200 hover:bg-slate-100" onClick={a.go}>
+                  <span className="tile text-primary-700"><a.icon className="h-5 w-5" aria-hidden /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px] font-semibold">{a.title}</span>
+                    <span className="block break-words text-[13px] text-slate-600">{a.sub}</span>
+                  </span>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-slate-500" aria-hidden />
+                </button>
+              ))}
+            </div>
           </li>
         )}
       </ul>
       <div className="shrink-0 border-t border-slate-200 pt-2">
         <FieldError>{error}</FieldError>
         <div className="flex items-baseline justify-between gap-2 pb-2">
-          <p className="text-[13px] text-slate-600">{chosen.length ? `${chosen.length} ingredient${chosen.length === 1 ? '' : 's'} selected` : 'Tap + to pick a food. Tap its amount to change the unit.'}</p>
+          <p className="text-[13px] text-slate-600" data-picker-count>{picks ? `${chosen.length} ingredient${chosen.length === 1 ? '' : 's'} selected${drafts.length ? `, ${drafts.length} typed name${drafts.length === 1 ? '' : 's'} to resolve` : ''}` : 'Tap + to pick a food. Tap its amount to change the unit.'}</p>
           {chosen.length > 0 && <p className="num text-lg font-bold" aria-live="polite">{ready ? `${anyEstimate ? '~' : ''}${kcal(sum)} kcal` : 'Amount needed'}</p>}
         </div>
         <button type="button" className="btn-primary w-full" disabled={!ready || busy} aria-busy={busy} onClick={confirm}>
-          {busy ? 'Adding…' : chosen.length ? `Add ${chosen.length} ingredient${chosen.length === 1 ? '' : 's'}` : 'Add ingredients'}
+          {busy ? 'Adding…' : picks ? `Add ${picks} ingredient${picks === 1 ? '' : 's'}` : 'Add ingredients'}
         </button>
+      </div>
       </div>
     </Sheet>
   );
@@ -1551,6 +1710,55 @@ function UnitWeight({ food, unit, onSaved }: { food: Pick<Food, '_id' | 'name' |
         This differs from food to food{unit === 'scoop' ? ' and from tin to tin: use the scoop weight printed on yours' : ''}, so the app asks instead of assuming. Saved with the food, so you only do this once.
       </p>
       <ErrorText>{error}</ErrorText>
+    </div>
+  );
+}
+
+/**
+ * What the app is doing with the prepared amount, in a line or two. A measured amount is used as it is:
+ * a small gap from the ingredients added up is normal (spoons are not exact, food sticks to the bowl) and gets no warning.
+ */
+function PreparedNote({ autoPrep, prep, prepTouched, eaten, unit, copied, onUseSum }: { autoPrep?: number; prep?: number; prepTouched: boolean; eaten?: number; unit: Unit; copied?: 'saved' | 'repeat'; onUseSum: () => void }) {
+  const u = unitLabel(unit);
+  const sum = autoPrep !== undefined ? `${num(autoPrep, 2)} ${u}` : undefined;
+  const typed = prepTouched && prep !== undefined && prep > 0;
+  const differs = typed && autoPrep !== undefined && prep !== autoPrep;
+  // More than a tenth below the ingredients added up: likely the served part was typed instead of everything made
+  const muchLess = differs && prep! < autoPrep! * 0.9;
+  return (
+    <div className="flex flex-col gap-0.5" data-prepared-note>
+      {!prepTouched && sum ? (
+        <p className="text-[13px] text-slate-700">Prepared amount filled in from the ingredients added up ({sum}). Type over it if you measured the finished food.</p>
+      ) : typed ? (
+        <>
+          <p className={cn('flex items-center gap-1.5 text-[13px] font-semibold', muchLess ? 'text-amber-900' : 'text-ok')} data-prepared-status={muchLess ? 'check' : 'ok'}>
+            {muchLess ? <AlertCircle className="h-4 w-4 shrink-0" aria-hidden /> : <Check className="h-4 w-4 shrink-0" aria-hidden />}
+            {muchLess ? 'Check the prepared amount' : copied ? <span data-prep-from>Using the prepared amount copied from the {copied === 'saved' ? 'saved meal' : 'earlier meal'}</span> : 'Using your measured amount'}
+          </p>
+          {muchLess ? (
+            <p className="text-[13px] text-amber-900">The ingredients add up to {sum}, and {copied ? <span data-prep-from>the prepared amount copied from the {copied === 'saved' ? 'saved meal' : 'earlier meal'} is</span> : 'you entered'} {num(prep!, 2)} {u}. The prepared amount is everything that was made, not only the part served. {copied ? 'It is used as copied unless you change it.' : 'Your number is used as typed.'}</p>
+          ) : differs ? (
+            <p className="text-[13px] text-slate-700">The ingredients add up to {sum}.{copied ? ' Check it if you changed the ingredients.' : ''}</p>
+          ) : copied ? (
+            <p className="text-[13px] text-slate-700">Check it if you changed the ingredients.</p>
+          ) : null}
+        </>
+      ) : (
+        <p className="text-[13px] text-slate-700">Enter how much food was made in total, in the same unit you counted what was eaten.</p>
+      )}
+      <Disclosure summary="For evenly mixed food. Details">
+        <div className="flex flex-col gap-2 pb-1 text-[13px] text-slate-700">
+          <p>
+            The share eaten is the consumed amount divided by the prepared amount{typed && eaten !== undefined && eaten <= prep! ? ` (${num(eaten, 2)} ÷ ${num(prep!, 2)})` : ''}, kept at full precision and rounded only when shown. The calories are shared evenly through the food, so this suits a well mixed bowl.
+          </p>
+          <p>The prepared amount is everything that was made. A measured amount is always used as you typed it: it is never replaced by the ingredients added up.</p>
+          {differs && (
+            <button type="button" className="btn-ghost min-h-[44px] self-start text-sm" onClick={onUseSum}>
+              Use {sum} from the ingredients
+            </button>
+          )}
+        </div>
+      </Disclosure>
     </div>
   );
 }

@@ -19,8 +19,8 @@ export function InsightsPage() {
       <PageHeader
         title="Insights"
         right={
-          <Link to="/insights/report" aria-label="Visit summary: preview and export" className="icon-btn -mr-2 text-primary-700" title="Visit summary">
-            <FileDown className="h-5 w-5" aria-hidden />
+          <Link to="/insights/report" className="-mr-1 flex min-h-[44px] items-center gap-1.5 rounded-xl px-2 text-sm font-semibold text-primary-700 hover:bg-slate-100" title="Preview and export the period you are looking at">
+            <FileDown className="h-5 w-5" aria-hidden /> Visit summary
           </Link>
         }
       />

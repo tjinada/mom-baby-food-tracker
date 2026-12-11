@@ -3,6 +3,7 @@ import { chromium } from 'playwright';
 import { B, seed, api } from './seed.mjs';
 await seed();
 { const b = await api('POST', '/batches', { name: 'Oatmeal with banana', preparedAt: new Date().toISOString(), items: [{ raw: '4 tbsp banana puree', foodName: 'Banana puree', qty: 4, unit: 'tbsp' }, { raw: '4 tbsp rice cereal', foodName: 'Rice cereal, infant, dry', qty: 4, unit: 'tbsp' }], yield: { qty: 8, unit: 'tbsp' } }); await api('POST', `/batches/${b._id}/portions`, { qty: 2, time: new Date().toISOString() }); }
+const repeatId = (await api('GET', '/_dump')).entries.find(e => e.label === 'Breakfast bowl' && e.groups?.[0]?.prepared)?._id;
 const rx = (await api('GET', '/reactions'))[0]; const meal = (await api('GET', '/meals/saved'))[0];
 const b = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
 const totals = { small: 0, contrast: 0, overflow: 0, unlabeled: 0 }; const seen = new Set();
@@ -76,6 +77,17 @@ const fillMeal = async (t) => { const box = p.locator('#meal-text'); if (!(await
   await go('/foods', 'usda', async () => { await p.getByLabel('Search foods').fill('oat'); await p.getByRole('button', { name: /Search USDA/ }).click(); });
   await go('/foods?tab=meals', 'saved-meals');
   await go('/foods?tab=meals', 'saved-meal-edit', () => p.getByRole('button', { name: /^Edit / }).first().click());
+  // Workflow audit (V2.3) states
+  const pk = () => p.locator('[data-sheet-panel]').last();
+  const openPicker = async (q) => { await p.getByRole('button', { name: 'Add ingredients', exact: true }).first().click(); await w(500); await pk().getByPlaceholder('Search your foods').fill(q); await w(400); };
+  await go('/log/meal?who=baby', 'picker-no-match', () => openPicker('Example new pouch'));
+  await go('/log/meal?who=baby', 'picker-manual', async () => { await openPicker('Example new pouch'); await pk().locator('[data-missing-action="manual"]').click(); });
+  await go('/log/meal?who=baby', 'picker-usda-review', async () => { await openPicker('quinoa'); await pk().locator('[data-missing-action="usda"]').click(); await w(900); await pk().getByRole('button', { name: /^OATMEAL/ }).click(); await w(800); await pk().getByText('View source details').click(); });
+  await go('/log/meal?who=baby', 'picker-draft-line', async () => { await openPicker('mystery mash'); await pk().locator('[data-missing-action="draft"]').click(); });
+  await go(`/log/meal?repeat=${repeatId}`, 'repeat-draft');
+  await go('/foods', 'food-history', async () => { await p.getByRole('button', { name: /^Almond butter/ }).click(); await w(500); await p.getByRole('button', { name: /^History/ }).click(); await w(700); });
+  await go('/insights/report', 'report-custom', () => p.getByLabel('Date range').selectOption('custom'));
+  await go('/insights?tab=reactions', 'reaction-exposures', () => p.getByRole('button', { name: /View what was logged before/ }).first().click());
   await go('/settings', 'settings');
   await p.close();
 }

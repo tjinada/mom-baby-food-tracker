@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, Bookmark, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, HelpCircle, ListFilter, Pencil, Plus, Scale, Soup, StickyNote, Trash2, Utensils, X } from 'lucide-react';
+import { AlertTriangle, Bookmark, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, ListFilter, Pencil, Plus, Scale, Soup, StickyNote, Trash2, Utensils, X } from 'lucide-react';
 import {
   ALLERGEN_LABELS,
   REACTION_LABELS,
@@ -23,7 +23,7 @@ import { cn } from '@/lib/utils';
 import { KcalRing } from '@/components/KcalRing';
 import { INTAKE, StackedBar } from '@/components/charts';
 import { KindIcon } from '@/components/feed';
-import { AllergenChips, Badge, EmptyState, Field, Sheet, Skeleton, UnknownBadge } from '@/components/ui';
+import { AllergenSummary, Badge, EmptyState, Field, Sheet, Skeleton, UnknownBadge } from '@/components/ui';
 import { confirmDialog, promptDialog, toast } from '@/components/feedback';
 import { apiClient, getErrorMessage } from '@/api/client';
 import { keys } from '@/api/hooks';
@@ -442,9 +442,8 @@ function EntryRow({ e }: { e: Entry }) {
           )}
           {(e.allergens.length > 0 || e.items.some((i) => i.allergensUnsure)) && (
             <div className="flex flex-wrap items-center gap-1 text-[13px] text-slate-600">
-              <span className="mr-1">Recorded allergens</span>
-              <AllergenChips allergens={e.allergens} />
-              {e.items.some((i) => i.allergensUnsure) && <Badge tone="warn" icon={<HelpCircle className="h-3 w-3" aria-hidden />}>Allergens not sure</Badge>}
+              <span className="mr-1">Recorded allergen tags</span>
+              <AllergenSummary items={e.items} inline />
             </div>
           )}
           {(isBaby && status === 'partial') || (isBaby && e.kcalEstimated && status !== 'unknown') ? (

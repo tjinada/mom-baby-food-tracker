@@ -2,7 +2,7 @@ import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, Check, ChevronDown, ChevronLeft, HelpCircle, X } from 'lucide-react';
-import type { Allergen } from '@mbft/shared';
+import { allergenCertainty, type Allergen } from '@mbft/shared';
 import { allergenLabel } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useModal } from './modal';
@@ -30,19 +30,63 @@ export function PageHeader({ title, subtitle, back, right }: { title: string; su
   );
 }
 
-/** Allergen tags. `tone` separates a guess from something a person confirmed; the text says which, not only the colour. */
-export function AllergenChips({ allergens, className, tone = 'plain' }: { allergens: Allergen[]; className?: string; tone?: 'plain' | 'inferred' | 'confirmed' }) {
+/**
+ * Allergen tags. `tone` separates a suggestion from something a person checked. The border, the tick and the words
+ * all say which, so it never rests on colour. `detail` writes the word out next to each tag.
+ */
+export function AllergenChips({ allergens, className, tone = 'plain', detail }: { allergens: Allergen[]; className?: string; tone?: 'plain' | 'inferred' | 'confirmed'; detail?: boolean }) {
   if (!allergens?.length) return null;
+  const word = tone === 'inferred' ? 'suggested' : tone === 'confirmed' ? 'checked' : undefined;
   return (
     <span className={cn('inline-flex flex-wrap gap-1', className)}>
       {allergens.map((a) => (
         <span key={a} className={cn('chip', tone === 'inferred' ? 'border border-dashed border-momc/70 text-mom-700' : 'bg-mom-100 text-mom-700')}>
           {tone === 'confirmed' && <Check className="h-3 w-3" aria-hidden />}
           {allergenLabel(a)}
-          {tone === 'inferred' && <span className="sr-only"> (guessed)</span>}
+          {word && (detail ? <span className="font-normal"> · {word}</span> : <span className="sr-only"> ({word})</span>)}
         </span>
       ))}
     </span>
+  );
+}
+
+type CertaintyItem = Parameters<typeof allergenCertainty>[0][number];
+
+/**
+ * The allergen tags recorded on a meal, split by how sure they were when it was logged.
+ * "Checked" means a person reviewed the tags. It does not mean an allergy, and a tag that is missing does not mean the food is free of it.
+ */
+export function AllergenSummary({ items, inline, className }: { items: CertaintyItem[]; /** One wrapped line for timeline rows. */ inline?: boolean; className?: string }) {
+  const c = allergenCertainty(items);
+  const none = !c.checked.length && !c.suggested.length;
+  if (none && !c.unsureLines && (inline || !c.lines)) return null;
+  const unsure = c.unsureLines ? (
+    <Badge tone="warn" icon={<HelpCircle className="h-3 w-3" aria-hidden />}>{c.unsureLines} not sure</Badge>
+  ) : null;
+  if (inline) {
+    return (
+      <span data-allergen-summary className={cn('inline-flex flex-wrap items-center gap-1', className)}>
+        <AllergenChips allergens={c.checked} tone="confirmed" detail />
+        <AllergenChips allergens={c.suggested} tone="inferred" detail />
+        {unsure}
+      </span>
+    );
+  }
+  return (
+    <div data-allergen-summary className={cn('flex flex-col gap-1.5 text-[13px] text-slate-700', className)}>
+      {c.checked.length > 0 && (
+        <p className="flex flex-wrap items-center gap-1.5">
+          <span className="font-medium">Checked</span> <AllergenChips allergens={c.checked} tone="confirmed" />
+        </p>
+      )}
+      {c.suggested.length > 0 && (
+        <p className="flex flex-wrap items-center gap-1.5">
+          <span className="font-medium">Suggested, not checked</span> <AllergenChips allergens={c.suggested} tone="inferred" />
+        </p>
+      )}
+      {unsure && <p className="flex flex-wrap items-center gap-1.5">{unsure}</p>}
+      {none && !c.unsureLines && <p>{c.checkedEmptyLines === c.lines ? 'No allergens, checked.' : 'None found, not checked.'}</p>}
+    </div>
   );
 }
 

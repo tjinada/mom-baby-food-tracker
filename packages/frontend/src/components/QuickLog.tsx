@@ -62,7 +62,7 @@ export function QuickLogSheet({ open, onClose }: { open: boolean; onClose: () =>
     }
     const byUse = [...saved].filter((s) => s.who === 'baby').sort((a, b) => (b.lastUsedAt ?? '').localeCompare(a.lastUsedAt ?? ''));
     for (const m of byUse.slice(0, 2)) {
-      out.push({ key: m._id, kind: 'solid', title: m.name, sub: 'Saved meal · opens a draft', to: `/log/meal?saved=${m._id}${dq}` });
+      out.push({ key: m._id, kind: 'solid', title: m.name, sub: `Saved meal · ${m.lastUsedAt ? `last used ${formatDate(localDate(new Date(m.lastUsedAt)), { month: 'short', day: 'numeric' })}` : 'not used yet'} · opens a draft`, to: `/log/meal?saved=${m._id}${dq}` });
     }
     return out;
   }, [recent, saved, dq]);
@@ -82,7 +82,9 @@ export function QuickLogSheet({ open, onClose }: { open: boolean; onClose: () =>
         {shortcuts.length > 0 && (
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="section-title">Recent</h3>
+              <h3 className="section-title" data-shortcuts-title>
+                {shortcuts.every((x) => x.kind === 'solid') ? 'Saved meals, last used first' : shortcuts.some((x) => x.kind === 'solid') ? 'Last bottle and saved meals' : 'Same as your last bottle'}
+              </h3>
               {saved.length > 0 && (
                 <button type="button" className="min-h-[44px] px-1 text-sm font-semibold text-primary-700" onClick={() => go('/foods?tab=meals')}>
                   View all saved meals

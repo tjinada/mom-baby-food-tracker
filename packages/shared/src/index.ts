@@ -7,3 +7,4 @@ export * from './engine.js';
 export * from './summary.js';
 export * from './builtinFoods.js';
 export * from './product.js';
+export * from './energyCheck.js';

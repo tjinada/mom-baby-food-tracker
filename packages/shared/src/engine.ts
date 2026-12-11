@@ -1,5 +1,6 @@
 import type {
   Allergen,
+  AllergenStatus,
   ConsumptionGroup,
   Entry,
   EntryItem,
@@ -69,7 +70,9 @@ export interface EntryResult {
 }
 
 type FoodLike = Pick<Food, '_id' | 'name' | 'kcalPer100g' | 'density' | 'gramsPer' | 'allergens'> &
-  Partial<Pick<Food, 'category' | 'prep' | 'estimated' | 'source' | 'perUnit' | 'noWeightBasis'>>;
+  Partial<Pick<Food, 'category' | 'prep' | 'estimated' | 'source' | 'perUnit' | 'noWeightBasis' | 'allergensReviewed'>>;
+
+const sameSet = (a: readonly string[] = [], b: readonly string[] = []) => a.length === b.length && a.every((x) => b.includes(x));
 
 const EMPTY_BY = (): Record<FoodCategory, number> => ({ breast_milk: 0, formula: 0, solid: 0 });
 
@@ -153,6 +156,17 @@ export function computeEntry(body: EntryBody, foods: FoodLike[], previous?: Pick
     const category = food ? foodCategory(food) : categoryFromName(it.foodName);
     const prep = food ? foodPrep(food) : undefined;
     const inferred = it.allergensInferred ?? (food ? undefined : guessAllergens(it.foodName));
+    const allergens = it.allergens ?? food?.allergens ?? guessAllergens(it.foodName);
+    // How sure the tags are, frozen now. An unchanged line of an edited entry keeps what was recorded then,
+    // so checking a food later never turns an old guess into a checked record.
+    const before = previous?.items.find((p) => sameLine(it, p) && sameSet(p.allergens, allergens) && !!p.allergensReviewed === !!it.allergensReviewed && !!p.allergensUnsure === !!it.allergensUnsure);
+    const allergenStatus: AllergenStatus | undefined = before
+      ? before.allergenStatus
+      : it.allergensUnsure
+        ? 'unsure'
+        : it.allergensReviewed || (!!food?.allergensReviewed && sameSet(allergens, food.allergens))
+          ? 'checked'
+          : 'guessed';
     return {
       raw: it.raw ?? '',
       ...(food ? { foodId: String(food._id) } : {}),
@@ -169,8 +183,9 @@ export function computeEntry(body: EntryBody, foods: FoodLike[], previous?: Pick
       ...(prep ? { prep } : {}),
       ...(!typed && calc.basis ? { basis: calc.basis } : {}),
       ...(group ? { group } : {}),
-      allergens: it.allergens ?? food?.allergens ?? guessAllergens(it.foodName),
+      allergens,
       ...(inferred ? { allergensInferred: inferred } : {}),
+      ...(allergenStatus ? { allergenStatus } : {}),
       ...(it.allergensReviewed ? { allergensReviewed: true } : {}),
       ...(it.allergensUnsure ? { allergensUnsure: true } : {}),
     };

@@ -1,7 +1,7 @@
 import { Router, type Router as RouterType } from 'express';
 import { z } from 'zod';
-import { ALLERGENS, UNITS, guessAllergens, matchScore, normalizeBarcode } from '@mbft/shared';
-import { asyncHandler, BadRequestError, NotFoundError, validateBody } from '../../middleware/index.js';
+import { ALLERGENS, MAX_KCAL_PER_100G, UNITS, guessAllergens, matchScore, normalizeBarcode } from '@mbft/shared';
+import { AppError, asyncHandler, BadRequestError, NotFoundError, validateBody } from '../../middleware/index.js';
 import { sendCreated, sendNoContent, sendSuccess } from '../../utils/response.js';
 import { FoodModel, allFoodsLean } from './food.model.js';
 import { getUsdaFood, searchUsda } from './usda.service.js';
@@ -148,28 +148,40 @@ const importSchema = z.object({
   fdcId: z.number().int().positive(),
   name: z.string().trim().min(1).max(120).optional(),
   aliases: z.array(z.string().trim().min(1).max(80)).max(20).default([]),
+  // Calories per 100 g read from the package by the person, used instead of a USDA value that failed its checks
+  verifiedKcalPer100g: z.number().min(0).max(MAX_KCAL_PER_100G).optional(),
 });
 
 router.post(
   '/usda/import',
   validateBody(importSchema),
   asyncHandler(async (req, res) => {
-    const { fdcId, name, aliases } = req.body as z.infer<typeof importSchema>;
+    const { fdcId, name, aliases, verifiedKcalPer100g } = req.body as z.infer<typeof importSchema>;
     const existing = await FoodModel.findOne({ fdcId }).lean();
     if (existing) {
       if (aliases.length) await FoodModel.updateOne({ _id: existing._id }, { $addToSet: { aliases: { $each: aliases } } });
       return sendSuccess(res, await FoodModel.findById(existing._id).lean());
     }
     const usda = await getUsdaFood(fdcId);
+    // A value that failed its checks is never stored as it is, and never corrected by the app: only a figure
+    // the person read from the label can replace it
+    if (usda.energyNeedsReview && verifiedKcalPer100g === undefined) {
+      throw new AppError(`${usda.energyFlags.find((f) => f.blocking)?.message ?? 'The energy value needs checking.'} Enter the calories from the product label to import it.`, 422);
+    }
+    const kcalPer100g = verifiedKcalPer100g ?? usda.kcalPer100g;
+    if (kcalPer100g === undefined) throw new AppError('This USDA food has no calorie value', 422);
+    const listed = usda.source.kcalPer100g !== undefined ? `${usda.source.kcalPer100g} kcal` : usda.source.kjPer100g !== undefined ? `${usda.source.kjPer100g} kJ` : 'no energy';
     const food = await FoodModel.create({
       name: name ?? usda.name,
       aliases,
       source: 'usda',
       fdcId,
-      kcalPer100g: usda.kcalPer100g,
+      kcalPer100g,
       gramsPer: usda.gramsPer,
       allergens: guessAllergens([usda.name, ...aliases].join(' ')),
-      notes: `USDA FoodData Central #${fdcId}: ${usda.name}`,
+      notes:
+        `USDA FoodData Central #${fdcId}: ${usda.name}` +
+        (verifiedKcalPer100g !== undefined ? `. Calories entered from the product label (${verifiedKcalPer100g} kcal per 100 g). USDA listed ${listed} per 100 g.` : usda.energyFlags.some((f) => f.code === 'from_kj') ? `. USDA lists energy in kJ only (${listed} per 100 g), converted at 4.184 kJ per kcal.` : ''),
     });
     sendCreated(res, food.toObject());
   })

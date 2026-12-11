@@ -30,6 +30,8 @@ const ItemSchema = new Schema(
     allergensInferred: { type: [String], enum: ALLERGENS, default: undefined },
     allergensReviewed: { type: Boolean },
     allergensUnsure: { type: Boolean },
+    // How sure the tags were when logged. Absent on older entries, and never filled in afterwards.
+    allergenStatus: { type: String, enum: ['checked', 'guessed', 'unsure'] },
   },
   { _id: false }
 );

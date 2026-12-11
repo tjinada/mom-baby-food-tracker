@@ -6,7 +6,7 @@ import { ageText, type Settings } from '@mbft/shared';
 import { apiClient, getErrorMessage } from '@/api/client';
 import { useSettings } from '@/api/hooks';
 import { localDate } from '@/lib/dates';
-import { parseAmount } from '@/lib/format';
+import { MEASURE_NOTE, parseAmount } from '@/lib/format';
 import { useTheme, type ThemeChoice } from '@/lib/theme';
 import { GrokSignIn } from '@/components/GrokSignIn';
 import { EmptyState, ErrorText, Field, PageHeader, Segmented, Skeleton, StickyActions } from '@/components/ui';
@@ -186,6 +186,12 @@ export function SettingsPage() {
             <ChevronRight className="h-5 w-5 shrink-0 text-slate-500" aria-hidden />
           </Link>
         </div>
+      </section>
+
+      <section className="card flex flex-col gap-2 p-4" aria-labelledby="set-measures">
+        <h2 id="set-measures" className="section-title">Measuring spoons</h2>
+        <p className="text-sm text-slate-700" data-measure-note>{MEASURE_NOTE}</p>
+        <p className="hint">This is fixed, so that old and new meals are worked out the same way. A label that gives its serving in ml or grams is used as printed.</p>
       </section>
 
       <section className="card flex flex-col gap-3 p-4" aria-labelledby="set-look">

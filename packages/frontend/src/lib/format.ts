@@ -1,4 +1,4 @@
-import { ALLERGEN_LABELS, UNIT_LABELS, type Allergen, type Unit } from '@mbft/shared';
+import { ALLERGEN_LABELS, UNIT_LABELS, VOLUME_ML, type Allergen, type Unit } from '@mbft/shared';
 
 /** Calories for display: rounded once, here. "?" when not known. */
 export const kcal = (n?: number) => (n === undefined ? '?' : `${Math.round(n)}`);
@@ -36,3 +36,6 @@ export function parseAmount(text: string): number | undefined {
   if (/^\d*\.?\d+$/.test(t) || /^\d+\.$/.test(t)) return parseFloat(t);
   return undefined;
 }
+
+/** The spoon and cup sizes every volume is worked out with. Stated wherever a spoon is turned into ml. */
+export const MEASURE_NOTE = `Spoons and cups are US measures: 1 tbsp = ${num(VOLUME_ML.tbsp!, 2)} ml, 1 tsp = ${num(VOLUME_ML.tsp!, 2)} ml, 1 cup = ${num(VOLUME_ML.cup!, 1)} ml. A 15 ml metric spoon holds about 1.4% more. When a food has its own spoon weight saved, that weight is used instead.`;
