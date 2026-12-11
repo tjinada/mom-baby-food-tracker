@@ -28,11 +28,31 @@ export interface Bar {
  * A bar whose total is only the known part is hatched and marked with "?". Selection is driven from outside, so the same
  * selection can be moved with real buttons for keyboard and screen-reader users.
  */
-export function StackedKcalChart({ bars, target, selected, onSelect, label }: { bars: Bar[]; target?: number; selected?: string; onSelect: (key: string) => void; label: string }) {
+/** A dashed horizontal reference line with its label: the family's set target, or the period average. */
+export interface RefLine {
+  value: number;
+  label: string;
+}
+function RefLines({ lines, y, x1, x2 }: { lines: RefLine[]; y: (v: number) => number; x1: number; x2: number }) {
+  return (
+    <>
+      {lines.map((l, i) => (
+        <g key={l.label}>
+          <line x1={x1} x2={x2} y1={y(l.value)} y2={y(l.value)} strokeWidth="1.5" strokeDasharray={i === 0 ? '5 4' : '2 3'} style={{ stroke: 'rgb(var(--c-slate-500))' }} />
+          <text x={i === 0 ? x2 : x1 + 2} y={y(l.value) - 4} textAnchor={i === 0 ? 'end' : 'start'} className="fill-slate-700" style={{ font: '600 10px Inter, system-ui, sans-serif' }}>
+            {l.label}
+          </text>
+        </g>
+      ))}
+    </>
+  );
+}
+
+export function StackedKcalChart({ bars, lines = [], selected, onSelect, label, height = 190 }: { bars: Bar[]; lines?: RefLine[]; selected?: string; onSelect: (key: string) => void; label: string; height?: number }) {
   const W = 340;
-  const H = 190;
+  const H = height;
   const pad = { l: 34, r: 8, t: 16, b: 22 };
-  const { max, ticks } = niceScale(Math.max(target ?? 0, ...bars.map((b) => b.kcal)));
+  const { max, ticks } = niceScale(Math.max(0, ...lines.map((l) => l.value), ...bars.map((b) => b.kcal)));
   const iw = W - pad.l - pad.r;
   const ih = H - pad.t - pad.b;
   const slot = iw / Math.max(1, bars.length);
@@ -90,14 +110,7 @@ export function StackedKcalChart({ bars, target, selected, onSelect, label }: { 
           </g>
         );
       })}
-      {target !== undefined && target > 0 && (
-        <g>
-          <line x1={pad.l} x2={W - pad.r} y1={y(target)} y2={y(target)} strokeWidth="1.5" strokeDasharray="5 4" style={{ stroke: 'rgb(var(--c-slate-500))' }} />
-          <text x={W - pad.r} y={y(target) - 4} textAnchor="end" className="fill-slate-700" style={{ font: '600 10px Inter, system-ui, sans-serif' }}>
-            {Math.round(target)} set target
-          </text>
-        </g>
-      )}
+      <RefLines lines={lines} y={y} x1={pad.l} x2={W - pad.r} />
     </svg>
   );
 }
@@ -146,6 +159,7 @@ export function LineTrend({
   joined,
   color,
   zero,
+  lines = [],
   selected,
   onSelect,
   label,
@@ -158,6 +172,7 @@ export function LineTrend({
   color: string;
   /** Start the value axis at zero (amounts) or fit it to the data (weights). */
   zero: boolean;
+  lines?: RefLine[];
   selected?: string;
   onSelect: (key: string) => void;
   label: string;
@@ -176,7 +191,7 @@ export function LineTrend({
   let hi = 1;
   let ticks: number[] = [];
   if (zero) {
-    const s = niceScale(Math.max(0, ...have.map((p) => p.value)));
+    const s = niceScale(Math.max(0, ...lines.map((l) => l.value), ...have.map((p) => p.value)));
     hi = s.max;
     ticks = s.ticks;
   } else if (have.length) {
@@ -202,6 +217,10 @@ export function LineTrend({
           </text>
         </g>
       ))}
+      {zero && <RefLines lines={lines} y={y} x1={pad.l} x2={W - pad.r} />}
+      {selected !== undefined && points.some((p) => p.key === selected && p.value === undefined) && (
+        <line x1={x(points.find((p) => p.key === selected)!.x)} x2={x(points.find((p) => p.key === selected)!.x)} y1={pad.t} y2={pad.t + ih} strokeWidth="1.5" strokeDasharray="2 3" style={{ stroke: 'rgb(var(--c-slate-400))' }} />
+      )}
       {segments.map(([a, b]) => (
         <line key={a.key + b.key} x1={x(a.x)} y1={y(a.value)} x2={x(b.x)} y2={y(b.value)} strokeWidth="2.25" strokeLinecap="round" style={{ stroke: color }} />
       ))}

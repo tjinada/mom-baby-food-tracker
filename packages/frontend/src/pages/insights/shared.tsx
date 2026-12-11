@@ -23,6 +23,31 @@ function loadChoice(): RangeChoice {
   return { kind: 'days', days: 7 };
 }
 
+/** A small piece of view state kept in browser storage, so a reload or coming back from another screen keeps it. It never touches food or health records. */
+export function useStored<T>(key: string, initial: T, valid: (v: unknown) => v is T, store: 'local' | 'session' = 'local'): [T, (v: T) => void] {
+  const area = () => (store === 'local' ? localStorage : sessionStorage);
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const v = JSON.parse(area().getItem(key) ?? 'null') as unknown;
+      return valid(v) ? v : initial;
+    } catch {
+      return initial;
+    }
+  });
+  return [
+    value,
+    (v: T) => {
+      setValue(v);
+      try {
+        area().setItem(key, JSON.stringify(v));
+      } catch {
+        /* private mode */
+      }
+    },
+  ];
+}
+export const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
+
 /** The period and the "include today" choice, remembered on this device so a reload or a retry keeps them. */
 export function useInsightsScope() {
   const [choice, setChoiceRaw] = useState<RangeChoice>(loadChoice);
@@ -128,7 +153,7 @@ export function UnderlineTabs<T extends string>({ options, value, onChange, labe
     refs.current[next]?.focus();
   };
   return (
-    <div role="tablist" aria-label={label} className="flex border-b border-slate-200">
+    <div role="tablist" aria-label={label} className="flex flex-wrap border-b border-slate-200">
       {options.map((o, i) => {
         const on = o.value === value;
         return (
@@ -143,7 +168,7 @@ export function UnderlineTabs<T extends string>({ options, value, onChange, labe
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(o.value)}
             onKeyDown={(e) => onKey(e, i)}
-            className={cn('-mb-px min-h-[44px] flex-1 border-b-2 px-2 text-[15px] font-semibold transition-colors', on ? 'border-primary-600 text-primary-700' : 'border-transparent text-slate-600 hover:text-slate-900')}
+            className={cn('-mb-px min-h-[44px] min-w-0 flex-1 border-b-2 px-1 text-[15px] font-semibold transition-colors motion-reduce:transition-none', on ? 'border-primary-600 text-primary-700' : 'border-transparent text-slate-600 hover:text-slate-900')}
           >
             {o.label}
           </button>
@@ -192,5 +217,8 @@ export function Metric({ label, value, note }: { label: string; value: string; n
     </div>
   );
 }
+
+/** A whole number with the locale's digit grouping: 1,111. */
+export const grp = (n: number) => Math.round(n).toLocaleString();
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

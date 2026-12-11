@@ -642,102 +642,186 @@ const sd = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month:
 const rangeDays = async (q) => (await api('GET', '/summary/range?tzOffset=' + new Date().getTimezoneOffset() + '&' + q)).days;
 const txt = async (sel) => (await p.locator(sel).first().innerText()).replace(/\s+/g, ' ');
 const region = (name) => p.getByRole('region', { name });
-const resetInsights = () => p.evaluate(() => { localStorage.removeItem('mbft.insights.range'); localStorage.removeItem('mbft.insights.includeToday'); });
+
+const opt = async (label, extra) => { await p.getByRole('button', { name: /^Display options/ }).click(); await w(350); await p.getByRole('dialog').locator('label', { hasText: label }).click(); await w(200); if (extra) await extra(); await p.getByRole('dialog').getByRole('button', { name: 'Done' }).click(); await w(900); };
+const g = (n) => Math.round(n).toLocaleString('en-US');
+const strip = () => txt('[data-day-strip]');
+const resetInsights = () => p.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('mbft.insights.')) localStorage.removeItem(k); for (const k of Object.keys(sessionStorage)) if (k.startsWith('mbft.insights.')) sessionStorage.removeItem(k); });
 
 await step('17+19 insights nutrition', async () => {
   await seed(); await p.goto(B + '/insights'); await resetInsights(); await p.reload(); await w(1100);
   check('19 the three sections are real tabs', await p.getByRole('tab').count() === 3 && await p.getByRole('tab', { name: 'Nutrition' }).getAttribute('aria-selected') === 'true' && await p.getByRole('tabpanel').count() === 1);
   check('19 the visit summary is one labelled control in the header', await p.getByRole('link', { name: 'Visit summary: preview and export' }).count() === 1 && !(await has('Explore and share')));
+  check('A the default page has one chart, one source bar, one summary row, and no switch or donut', await p.locator('#insights-panel svg[role=img]').count() === 1 && await p.getByRole('switch').count() === 0 && await p.locator('[data-feeding-row]').count() === 1 && await p.locator('[data-feeding-summary]').count() === 0 && !(await has('Feeding trends')) && await p.getByRole('button', { name: /^Display options/ }).count() === 1);
+  const height = await p.evaluate(() => document.documentElement.scrollHeight);
+  check('G the default page is at most 1.5 screens tall at 390 by 844', height <= 844 * 1.5, String(height));
   const d8 = await rangeDays('days=8'); const hist = d8.slice(0, 7); const logged = hist.filter(d => d.status !== 'none');
   const avg = logged.reduce((a, d) => a + d.kcal, 0) / logged.length;
-  check('17 today is left out by default, and the exact dates are shown', await txt('[data-scope-dates]') === `${sd(day(7))} to ${sd(day(1))}` && !(await p.getByRole('switch', { name: /Include today/ }).isChecked()), await txt('[data-scope-dates]'));
-  check('17 coverage counts logged days out of calendar days', await txt('[data-scope-coverage]') === '6 of 7 days logged', await txt('[data-scope-coverage]'));
+  check('17 today is left out by default: the last 7 completed days, with exact dates', await txt('[data-scope-dates]') === `${sd(day(7))} to ${sd(day(1))}` && await txt('[data-scope-coverage]') === '6/7 days logged', await txt('[data-scope-dates]') + ' | ' + await txt('[data-scope-coverage]'));
   let t = await body();
-  check('17 the average is known kcal over logged days only', t.includes(`Avg. logged intake ${Math.round(avg)} kcal per logged day (6)`), `${Math.round(avg)} / ` + t.slice(0, 400));
-  await p.getByRole('button', { name: 'How the average logged intake is worked out' }).click(); await w(200); t = await body();
-  check('17 the denominator is spelled out on request', /divided by the 6 days with logs, out of 7 calendar days/.test(t) && /1 day without logs is a gap, not counted as zero/.test(t) && /Today is left out/.test(t), t.slice(300, 900));
+  check('17 the average is known kcal over logged days only', t.includes(`Avg. daily calories ${g(avg)} kcal Per logged day (6)`), `${g(avg)} / ` + t.slice(0, 400));
+  const meals = logged.reduce((a, d) => a + d.knownSolidMeals, 0); const mealKcal = logged.reduce((a, d) => a + d.knownSolidMealKcal, 0);
+  check('17 kcal per solid meal is solid calories over eligible meals, with its count', t.includes(`Avg. per solid meal ${g(mealKcal / meals)} kcal ${meals} meals with known calories`), `${g(mealKcal / meals)} ${meals}`);
+  await p.getByRole('button', { name: 'How the average daily calories are worked out' }).click(); await w(200); t = await body();
+  check('17 the denominator is spelled out on request', /known logged kcal divided by the 6 days with logs, out of 7 calendar days/.test(t) && /1 day without logs is a gap, not counted as zero/.test(t) && /Today is left out/.test(t), t.slice(200, 800));
   check('17 a known subtotal is not called complete', /known subtotal/.test(t) && !/\bcomplete\b/i.test(t));
   await p.keyboard.press('Escape'); await w(150);
   check('19 the explanation closes with Escape', await p.getByRole('note').count() === 0);
-  check('19 charts have text alternatives', await p.locator('svg[role=img][aria-label]').count() >= 2);
-  const detail = () => txt('[data-day-detail]');
-  const first = await detail();
-  check('19 the last logged day is selected with its three sources and status', first.includes(sd(day(1))) && /Milk \d+ · Solids \d+ · Formula \d+/.test(first) && /Calories known for all logged items|Known subtotal/.test(first), first);
-  await p.getByRole('button', { name: 'Previous day in the chart' }).click(); await w(200);
-  check('19 the chart selection moves with a real button', (await detail()).includes(sd(day(2))) && (await detail()) !== first, await detail());
-  for (let i = 0; i < 4; i++) await p.getByRole('button', { name: 'Previous day in the chart' }).click(); await w(200);
-  check('19 the day without logs is a gap, not zero', (await detail()).includes(sd(day(6))) && /no logs/.test(await detail()) && /not zero intake/.test(await detail()), await detail());
-  await region('Daily logged calories').getByText('Show the numbers as a table').click(); await w(300);
-  const rows = (await region('Daily logged calories').locator('tbody tr').allInnerTexts()).map(r => r.replace(/\s+/g, ' ').trim());
-  const want = [...hist].reverse().map(d => d.status === 'none' ? `${sd(d.date)} – Nothing logged` : `${sd(d.date)} ${Math.round(d.kcal)} ${Math.round(d.by.breast_milk)} ${Math.round(d.by.solid)} ${Math.round(d.by.formula)}`);
-  check('19 the table has the same days and values as the chart scope', rows.length === 7 && rows.every((r, i) => r.startsWith(want[i])), JSON.stringify([rows.slice(0, 3), want.slice(0, 3)]));
-  const by = (k) => logged.reduce((a, d) => a + d.by[k], 0); const tot = by('breast_milk') + by('solid') + by('formula');
-  const donut = (await region('Nutrition breakdown').innerText()).replace(/\s+/g, ' ');
-  check('19 the breakdown shows calories and shares of the known total', donut.includes(`${Math.round(tot)} kcal logged`) && donut.includes(`Solids ${Math.round(by('solid'))} kcal · ${Math.round(by('solid') / tot * 100)}%`) && /Includes typical estimates/.test(donut), donut);
-  check('19 the target line is off until asked for', await p.getByRole('button', { name: 'Target off' }).getAttribute('aria-pressed') === 'false' && !(await has('set target')));
-  await p.getByRole('button', { name: 'Target off' }).click(); await w(200);
-  check('19 the target is described as the family setting, not a shortfall', await has('The dashed line is the target you set in Settings (850 kcal)') && await has('does not by itself mean too little was eaten'));
-  // Include today: scope, denominator and values move together, and the choice is remembered
-  await p.locator('label:has([role=switch])').click(); await w(1000);
-  const d7 = await rangeDays('days=7'); const l7 = d7.filter(d => d.status !== 'none'); const avg7 = l7.reduce((a, d) => a + d.kcal, 0) / l7.length;
-  t = await body();
-  check('17 including today changes the dates and the average together', await txt('[data-scope-dates]') === `${sd(day(6))} to ${sd(day(0))}` && t.includes(`Avg. logged intake ${Math.round(avg7)} kcal per logged day (${l7.length})`), await txt('[data-scope-dates]') + ' ' + Math.round(avg7));
-  await p.reload(); await w(1000);
-  check('17 the include today choice is kept after a reload', await p.getByRole('switch', { name: /Include today/ }).isChecked());
-  check('19 nursing time is offered as a trend only when minutes were recorded', await p.getByLabel('Trend metric').locator('option', { hasText: 'Direct nursing time' }).count() === 1);
-  await p.locator('label:has([role=switch])').click(); await w(900);
-  check('19 with today left out there is no nursing trend to choose', await p.getByLabel('Trend metric').locator('option', { hasText: 'Direct nursing time' }).count() === 0);
-  // Feeding summary
-  const fs = region('Feeding summary');
-  let f = (await fs.innerText()).replace(/\s+/g, ' ');
-  check('29 the daily view names its own day and keeps today available', f.includes('· today') && ['Expressed milk', 'Prepared formula', 'Bottles', 'Solid meals', 'Direct nursing', 'Reactions'].every(x => f.includes(x)), f.slice(0, 300));
-  check('29 nursing is time and sessions, never intake', /12 min/.test(f) && /intake not measured/.test(f), f);
-  check('29 formula in bottles and in bowls is shown apart', /\d+ ml in bottles, \d+ ml in bowls/.test(f), f);
-  await fs.getByRole('button', { name: 'Previous day' }).click(); await fs.getByRole('button', { name: 'Previous day' }).click(); await w(300);
-  const dayLabel = (await fs.locator('[aria-live]').first().innerText()).trim();
-  await p.getByLabel('Date range').selectOption('14'); await w(1000);
-  check('29 the chosen day is kept when the period changes', (await fs.locator('[aria-live]').first().innerText()).trim() === dayLabel && await txt('[data-scope-coverage]') === `${(await rangeDays('days=15')).slice(0, 14).filter(d => d.status !== 'none').length} of 14 days logged`, dayLabel + ' / ' + await txt('[data-scope-coverage]'));
-  await fs.getByRole('radio', { name: 'Period average' }).click(); await w(300); f = (await fs.innerText()).replace(/\s+/g, ' ');
-  check('29 period averages name the logged-day denominator and the coverage', /per logged day \(\d+\)/.test(f) && /Days with logs \d+ of 14 \d+ with known calories for all logged items/.test(f) && /Reactions \d logged in the whole period/.test(f), f);
-  // Trend selector
+  // Selected day strip and details
+  const last = hist[hist.length - 1];
+  check('19 the last logged day is selected, with value and qualifier', (await strip()).startsWith(`${sd(day(1))} · ${g(last.kcal)} kcal`) && /est\.|known subtotal/.test(await strip()), await strip());
+  await p.locator('[data-day-strip] button[aria-expanded]').click(); await w(200);
+  const det = await txt('[data-day-details]');
+  check('19 the three sources and the data status are one tap away', det.includes(`Milk ${g(last.by.breast_milk)} · Solids ${g(last.by.solid)} · Formula ${g(last.by.formula)} kcal`) && /Calories known for all logged items|Known subtotal/.test(det), det);
+  await p.getByRole('button', { name: 'Previous day', exact: true }).click(); await w(200);
+  check('19 the chart selection moves with a real button', (await strip()).startsWith(sd(day(2))), await strip());
+  for (let i = 0; i < 4; i++) await p.getByRole('button', { name: 'Previous day', exact: true }).click(); await w(200);
+  check('19 the day without logs reads No logs, not zero', (await strip()).startsWith(`${sd(day(6))} · No logs`), await strip());
+  // Metric switching keeps the day
   await p.getByLabel('Trend metric').selectOption('milkMl'); await w(300);
-  check('19 one trend chart switches metric and unit', /\d+ ml/.test(await txt('[data-trend-detail]')), await txt('[data-trend-detail]'));
-  await region('Feeding trends').getByText('Show the trend as a table').click(); await w(200);
-  check('19 the trend table leaves the unlogged day as a gap', /Nothing logged/.test(await region('Feeding trends').locator('table').innerText()));
-  await region('Nutrition breakdown').getByRole('button', { name: /^Solids:/ }).click(); await w(400);
-  check('19 choosing a source switches the trend, not the other figures', await p.getByLabel('Trend metric').inputValue() === 'solidKcal');
+  check('B switching metric keeps the selected day and still reads No logs', (await strip()).startsWith(`${sd(day(6))} · No logs`) && await p.locator('#insights-panel svg[role=img]').count() === 1, await strip());
+  await p.getByRole('button', { name: 'Next day', exact: true }).click(); await w(200);
+  check('B the unit follows the metric', /· [\d,]+ ml/.test(await strip()), await strip());
+  check('B every earlier metric is still offered', JSON.stringify(await p.getByLabel('Trend metric').locator('option').allInnerTexts()) === JSON.stringify(['Daily logged calories', 'Total logged kcal', 'Solids kcal per day', 'Avg. kcal per solid meal', 'Solid meals per day', 'Expressed milk per day', 'Prepared formula per day']), JSON.stringify(await p.getByLabel('Trend metric').locator('option').allInnerTexts()));
+  // Data table follows the metric and the scope
+  await p.getByRole('button', { name: /^Display options/ }).click(); await w(300);
+  check('C the calorie target is explained as not applying to a volume metric', /Applies to the daily calorie charts only, not to this metric/.test(await p.getByRole('dialog').innerText()));
+  await p.getByRole('dialog').getByRole('button', { name: 'View data table' }).click(); await w(400);
+  let rows = (await p.getByRole('dialog').locator('tbody tr').allInnerTexts()).map(r => r.replace(/\s+/g, ' ').trim());
+  let want = [...hist].reverse().map(d => d.status === 'none' ? `${sd(d.date)} – No logs` : `${sd(d.date)} ${g(d.milkMl)} `);
+  check('D the table shows the current metric for the same days', /Expressed milk per day: data/.test(await p.getByRole('dialog').innerText()) && rows.length === 7 && rows.every((r, i) => r.startsWith(want[i])), JSON.stringify([rows.slice(0, 3), want.slice(0, 3)]));
+  await p.getByRole('dialog').getByRole('button', { name: 'Done' }).click(); await w(300);
+  await p.getByLabel('Trend metric').selectOption('stacked'); await w(300);
+  await p.getByRole('button', { name: /^Display options/ }).click(); await w(300); await p.getByRole('dialog').getByRole('button', { name: 'View data table' }).click(); await w(400);
+  rows = (await p.getByRole('dialog').locator('tbody tr').allInnerTexts()).map(r => r.replace(/\s+/g, ' ').trim());
+  want = [...hist].reverse().map(d => d.status === 'none' ? `${sd(d.date)} – – – – No logs` : `${sd(d.date)} ${g(d.kcal)} ${g(d.by.breast_milk)} ${g(d.by.solid)} ${g(d.by.formula)} ${d.status === 'partial' ? 'Known subtotal' : d.estimated ? 'Includes estimates' : 'All known'}`);
+  check('D the calorie table matches the chart scope, values and status', rows.length === 7 && rows.every((r, i) => r.startsWith(want[i])), JSON.stringify([rows.slice(0, 3), want.slice(0, 3)]));
+  await p.keyboard.press('Escape'); await w(300);
+  check('F a sheet closes with Escape', await p.getByRole('dialog').count() === 0);
+  // Breakdown
+  const by = (k) => logged.reduce((a, d) => a + d.by[k], 0); const tot = by('breast_milk') + by('solid') + by('formula');
+  const bd = (await region('Nutrition breakdown').innerText()).replace(/\s+/g, ' ');
+  check('19 the breakdown shows the total, shares and exact kcal', bd.includes(`Nutrition breakdown ${g(tot)} kcal`) && bd.includes(`Solids ${Math.round(by('solid') / tot * 100)}% ${g(by('solid'))} kcal`) && bd.includes(`Milk ${Math.round(by('breast_milk') / tot * 100)}% ${g(by('breast_milk'))} kcal`) && /Includes estimates/.test(bd), bd);
+  await region('Nutrition breakdown').getByRole('button', { name: /^Solids:/ }).click(); await w(300);
+  check('19 choosing a source switches the trend metric only', await p.getByLabel('Trend metric').inputValue() === 'solidKcal' && (await body()).includes(`Avg. daily calories ${g(avg)} kcal`));
+  await p.getByLabel('Trend metric').selectOption('stacked'); await w(200);
+  // Overlays
+  const chartText = () => p.locator('#insights-panel svg[role=img]').innerText().catch(async () => p.locator('#insights-panel svg[role=img]').evaluate(e => e.textContent));
+  check('C the target line is off until asked for', !/set target/.test(await p.locator('#insights-panel svg[role=img]').evaluate(e => e.textContent)));
+  await opt('Show calorie target');
+  const withTarget = await p.locator('#insights-panel svg[role=img]').evaluate(e => e.textContent);
+  check('C the target draws a line, rescales the axis and leaves the figures alone', /850 set target/.test(withTarget) && /1000|1,000/.test(withTarget) && (await body()).includes(`Avg. daily calories ${g(avg)} kcal`), withTarget);
+  await p.getByLabel('Trend metric').selectOption('solidMeals'); await w(300);
+  check('C the target is not drawn on a meal count', !/set target/.test(await p.locator('#insights-panel svg[role=img]').evaluate(e => e.textContent)));
+  await opt('Show average line');
+  const sm = logged.reduce((a, d) => a + d.solidMeals, 0) / logged.length;
+  check('C the average line uses the selected metric and its denominator', (await p.locator('#insights-panel svg[role=img]').evaluate(e => e.textContent)).includes(`avg ${Math.round(sm * 10) / 10 === Math.round(sm) ? Math.round(sm) : (Math.round(sm * 10) / 10)} meal`), await p.locator('#insights-panel svg[role=img]').evaluate(e => e.textContent) + ' ' + sm);
+  await opt('Show average line'); await opt('Show calorie target'); await p.getByLabel('Trend metric').selectOption('stacked'); await w(200);
+  // Include today: everything moves together, and the main screen says so
+  await opt('Include today');
+  const d7 = await rangeDays('days=7'); const l7 = d7.filter(d => d.status !== 'none'); const avg7 = l7.reduce((a, d) => a + d.kcal, 0) / l7.length; const tot7 = l7.reduce((a, d) => a + d.kcal, 0);
+  t = await body();
+  check('C including today changes dates, coverage, average and breakdown together, and is shown', await txt('[data-scope-dates]') === `${sd(day(6))} to ${sd(day(0))}` && await txt('[data-scope-coverage]') === `${l7.length}/7 days logged · includes today` && t.includes(`Avg. daily calories ${g(avg7)} kcal Per logged day (${l7.length})`) && t.includes(`Nutrition breakdown ${g(tot7)} kcal`), await txt('[data-scope-coverage]') + ' ' + g(avg7));
+  await p.reload(); await w(1000);
+  check('C the include today choice is kept after a reload', / · includes today/.test(await txt('[data-scope-coverage]')));
+  check('B nursing time is offered only when minutes were recorded in the period', await p.getByLabel('Trend metric').locator('option', { hasText: 'Direct nursing time' }).count() === 1);
+  // D: select today in the chart, the summary opens on it, Open day goes to it
+  for (let i = 0; i < 7; i++) { const n = p.getByRole('button', { name: 'Next day', exact: true }); if (await n.isDisabled()) break; await n.click(); }
+  await w(200);
+  check('D the latest day can be selected', (await strip()).startsWith(sd(day(0))), await strip());
+  await p.locator('[data-feeding-row]').scrollIntoViewIfNeeded(); await w(200);
+  const scrollBefore = await p.evaluate(() => window.scrollY);
+  await p.locator('[data-feeding-row]').click(); await w(400);
+  const fs = p.getByRole('dialog');
+  let f = (await fs.innerText()).replace(/\s+/g, ' ');
+  const wd = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  check('D the feeding summary opens on the day selected in the chart', (await txt('[data-summary-date]')) === `${wd(day(0))} · today`, await txt('[data-summary-date]'));
+  check('E every summary field is kept', ['Expressed milk', 'Prepared formula', 'Solid meals', 'Bottles', 'Direct nursing', 'Reactions', 'Logged calories', 'Unknown items', 'Recorded amounts only'].every(x => f.includes(x)), f.slice(0, 400));
+  check('E nursing is time and sessions, never intake', /12 min/.test(f) && /intake not measured/.test(f), f);
+  check('E formula in bottles and in bowls is shown apart', /\d+ ml in bottles, \d+ ml in bowls/.test(f), f);
+  await fs.getByRole('button', { name: 'Previous day' }).click(); await fs.getByRole('button', { name: 'Previous day' }).click(); await w(300);
+  check('D a day chosen in the summary moves the chart selection too', (await txt('[data-summary-date]')) === wd(day(2)));
+  await fs.getByRole('radio', { name: 'Period average' }).click(); await w(300); f = (await fs.innerText()).replace(/\s+/g, ' ');
+  check('E period averages name their scope, means and totals', f.includes(`${sd(day(6))} to ${sd(day(0))} · ${l7.length} of 7 days logged`) && /mean per logged day \(\d+\)/.test(f) && /Reactions \d logged total in the period/.test(f) && /Days with logs \d of 7 \d with known calories for all logged items/.test(f) && /Solids calories [\d,]+ kcal/.test(f), f);
+  await fs.getByRole('button', { name: 'Done' }).click(); await w(400);
+  check('E closing the summary leaves the page where it was and changes no data', await p.evaluate(() => window.scrollY) === scrollBefore && (await dump()).entries.length > 0 && (await strip()).startsWith(sd(day(2))), await strip());
+  await p.getByLabel('Trend metric').selectOption('kcalPerSolidMeal'); await w(200);
+  await p.getByRole('button', { name: /^Open .* in Today$/ }).click(); await w(900);
+  const title = new Date(day(2) + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+  check('D Open day shows that exact day in Today', new URL(p.url()).pathname === '/' && (await body()).includes(title), (await body()).slice(0, 120));
+  await p.goBack(); await w(1100);
+  check('D coming back keeps the period, the metric and the selected day', await p.getByLabel('Trend metric').inputValue() === 'kcalPerSolidMeal' && (await strip()).startsWith(sd(day(2))) && / · includes today/.test(await txt('[data-scope-coverage]')), await strip());
+  await p.getByLabel('Trend metric').selectOption('stacked'); await opt('Include today');
+  check('B with today left out there is no nursing trend to choose', await p.getByLabel('Trend metric').locator('option', { hasText: 'Direct nursing time' }).count() === 0);
   // Ranges
-  await p.getByLabel('Date range').selectOption('90'); await w(1200);
-  check('19 a long period is drawn as weekly bars and says so', await has('Each bar is one week: the mean per logged day of that week') && /of 90 days logged/.test(await txt('[data-scope-coverage]')));
-  await p.getByLabel('Date range').selectOption('all'); await w(1200);
-  check('19 all time starts at the first log', /all time/.test(await txt('[data-scope-dates]')) && (await txt('[data-scope-dates]')).startsWith(sd(day(9))), await txt('[data-scope-dates]'));
+  await p.getByLabel('Date range').selectOption('14'); await w(1000);
+  check('D a selected day still inside the new period is kept', (await strip()).startsWith(sd(day(2))) && /\/14 days logged/.test(await txt('[data-scope-coverage]')), await strip());
   await p.getByLabel('Date range').selectOption('custom'); await w(400);
   await p.getByLabel('First date').fill(day(2)); await p.getByLabel('Last date').fill(day(3)); await w(200);
   check('19 custom dates in the wrong order are refused', await has('The first date must not be after the last date.') && await p.getByRole('button', { name: 'Use these dates' }).isDisabled());
-  await p.getByLabel('First date').fill(day(3)); await p.getByLabel('Last date').fill(day(2)); await p.getByRole('button', { name: 'Use these dates' }).click(); await w(1000);
-  check('19 custom dates set the scope, with no today switch when today is outside', await txt('[data-scope-dates]') === `${sd(day(3))} to ${sd(day(2))}` && await txt('[data-scope-coverage]') === '2 of 2 days logged' && await p.getByRole('switch').count() === 0, await txt('[data-scope-dates]') + ' ' + await txt('[data-scope-coverage]'));
+  await p.getByLabel('First date').fill(day(5)); await p.getByLabel('Last date').fill(day(4)); await p.getByRole('button', { name: 'Use these dates' }).click(); await w(1000);
+  check('D a selected day outside the new period is replaced openly', await txt('[data-scope-dates]') === `${sd(day(5))} to ${sd(day(4))}` && await txt('[data-scope-coverage]') === '2/2 days logged' && (await strip()).startsWith(sd(day(4))) && await has('The day you had selected is outside this period'), await strip());
+  await p.getByRole('button', { name: /^Display options/ }).click(); await w(300);
+  check('C include today is unavailable, with the reason, when today is outside the dates', await p.getByRole('dialog').getByRole('switch', { name: /Include today/ }).isDisabled() && /Today is outside the chosen dates/.test(await p.getByRole('dialog').innerText()));
+  await p.keyboard.press('Escape'); await w(300);
+  await p.getByLabel('Date range').selectOption('90'); await w(1200);
+  await p.getByRole('button', { name: 'About Daily logged calories' }).click(); await w(200);
+  check('B a long period is drawn as weekly bars and says so', await has('each bar is one week: the mean per logged day of that week') && /\/90 days logged/.test(await txt('[data-scope-coverage]')));
+  await p.keyboard.press('Escape');
+  await p.getByLabel('Date range').selectOption('all'); await w(1200);
+  check('19 all time starts at the first log', / · all time/.test(await txt('[data-scope-coverage]')) && (await txt('[data-scope-dates]')).startsWith(sd(day(9))), await txt('[data-scope-dates]'));
   // A failed load keeps the selection
   await p.getByLabel('Date range').selectOption('30'); await w(900);
   await api('POST', '/_failRange', { n: 4 }); await p.reload(); await w(4000);
   check('19 a failed load says so and keeps the chosen period', await has('Insights could not be loaded') && await has('Your period and settings are kept') && await p.getByLabel('Date range').inputValue() === '30', (await body()).slice(0, 200));
   await api('POST', '/_failRange', { n: 0 }); await p.getByRole('button', { name: 'Try again' }).click(); await w(1500);
-  check('19 after a retry the chosen period loads', /of 30 days logged/.test(await txt('[data-scope-coverage]')) && await p.getByLabel('Date range').inputValue() === '30', await txt('[data-scope-coverage]'));
+  check('19 after a retry the chosen period loads', /\/30 days logged/.test(await txt('[data-scope-coverage]')) && await p.getByLabel('Date range').inputValue() === '30', await txt('[data-scope-coverage]'));
   await resetInsights();
 });
 
-await step('30 insights arithmetic: 991 kcal over 4 logged days', async () => {
+await step('30 insights arithmetic and edge fixtures', async () => {
   await fresh(); await p.goto(B + '/insights'); await resetInsights();
   const one = (d, kcal) => api('POST', '/entries', { who: 'baby', kind: 'meal', time: at(d, 12), items: [{ raw: 'x', foodName: 'Test food', qty: 1, unit: 'serving', kcal, manualKcal: true }], groups: [{ kind: 'bowl', fraction: 1 }] });
   await one(4, 300); await one(3, 232); await one(2, 309); await one(1, 150);
-  await p.reload(); await w(1100); let t = await body();
-  check('30 991 known kcal over 4 logged days shows 248, and 3 unlogged days are not zeros', await txt('[data-scope-coverage]') === '4 of 7 days logged' && t.includes('Avg. logged intake 248 kcal per logged day (4)') && t.includes('991 kcal logged'), t.slice(0, 500));
-  await p.getByRole('button', { name: 'How the average logged intake is worked out' }).click(); await w(200);
+  await p.goto(B + '/insights'); await w(1100); let t = await body();
+  check('30 991 known kcal over 4 logged days shows 248, and 3 unlogged days are not zeros', await txt('[data-scope-coverage]') === '4/7 days logged' && t.includes('Avg. daily calories 248 kcal Per logged day (4)') && t.includes('Nutrition breakdown 991 kcal'), t.slice(0, 500));
+  await p.getByRole('button', { name: 'How the average daily calories are worked out' }).click(); await w(200);
   check('30 the explanation shows 991 divided by 4', await has('991 known logged kcal divided by the 4 days with logs, out of 7 calendar days') && await has('3 days without logs are gaps'));
+  check('30 a source with no known calories gets no bar segment, and 0% is explained', await region('Nutrition breakdown').locator('div[aria-hidden] > span').count() === 1 && /Milk 0% 0 kcal/.test((await region('Nutrition breakdown').innerText()).replace(/\s+/g, ' ')));
+  // The V2.2 example: 1,111 kcal = 1,018 solids + 93 formula over 4 logged days and 16 solid meals, today included
+  await fresh(); const foods = await api('GET', '/foods'); const fm = foods.find(f => f.name === 'Formula, mixed');
+  const kcalPerMl = (await api('POST', '/entries', { who: 'baby', kind: 'meal', time: at(20, 8), items: [{ raw: '100 ml formula', foodId: fm._id, foodName: fm.name, qty: 100, unit: 'ml' }], groups: [{ kind: 'bowl', fraction: 1 }] })).totalKcal / 100;
+  const solids = [[62, 62, 63, 63], [61, 61, 61, 61], [65, 65, 65, 55], [70, 70, 70, 64]]; const formula = [22, 22, 22, 27];
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) await api('POST', '/entries', { who: 'baby', kind: 'meal', time: at(3 - i, 8 + j * 3), items: [{ raw: 'solid', foodName: 'Test puree', qty: 1, unit: 'serving', kcal: solids[i][j], manualKcal: true }, ...(j === 0 ? [{ raw: 'formula', foodId: fm._id, foodName: fm.name, qty: formula[i] / kcalPerMl, unit: 'ml' }] : [])], groups: [{ kind: 'bowl', fraction: 1 }] });
+  await p.evaluate(() => localStorage.setItem('mbft.insights.includeToday', '1')); await p.goto(B + '/insights'); await w(1200); t = await body();
+  check('30 V2.2 example: 1,111 kcal over 4 logged days is 278 a day', await txt('[data-scope-coverage]') === '4/7 days logged · includes today' && t.includes('Avg. daily calories 278 kcal Per logged day (4)'), t.slice(0, 400));
+  check('30 V2.2 example: 1,018 solid kcal over 16 meals is 64 per meal', t.includes('Avg. per solid meal 64 kcal 16 meals with known calories'), t.slice(100, 400));
+  const bd = (await region('Nutrition breakdown').innerText()).replace(/\s+/g, ' ');
+  check('30 V2.2 example: grouped total and shares of 92% and 8%, formula counted once', bd.includes('Nutrition breakdown 1,111 kcal') && bd.includes('Milk 0% 0 kcal') && bd.includes('Solids 92% 1,018 kcal') && bd.includes('Formula 8% 93 kcal'), bd);
+  check('30 V2.2 example: the latest day is 301 kcal', (await strip()).startsWith(`${sd(day(0))} · 301 kcal`), await strip());
+  await p.evaluate(() => localStorage.removeItem('mbft.insights.includeToday'));
   // Only an unknown item logged: the day is logged, the known subtotal is zero, and nothing divides by zero
   await fresh(); await api('POST', '/entries', { who: 'baby', kind: 'meal', time: at(1, 12), items: [{ raw: '2 tbsp mystery stew', foodName: 'Mystery stew', qty: 2, unit: 'tbsp' }], groups: [{ kind: 'bowl', fraction: 1 }], acknowledgeUnknown: true });
   await p.goto(B + '/insights'); await w(1100); t = await body();
-  check('30 a zero known subtotal shows no shares and no NaN', /No known calories logged in this period, so there are no shares/.test(t) && !/NaN|Infinity/.test(t) && await txt('[data-scope-coverage]') === '1 of 7 days logged' && /per meal not known/.test(t), t.slice(0, 600));
-  check('30 the unknown day is a known subtotal, not a zero day', /Known subtotal, 1 item without calories/.test(await txt('[data-day-detail]')), await txt('[data-day-detail]'));
+  check('30 all-unknown: no shares, no NaN, per meal not known', /No known calories logged in this period, so there are no shares to show/.test(t) && !/NaN|Infinity/.test(t) && await txt('[data-scope-coverage]') === '1/7 days logged' && /Not known for these meals/.test(t), t.slice(0, 600));
+  check('30 the unknown day is a known subtotal, not a zero day', /0 kcal · known subtotal/.test(await strip()), await strip());
+  await p.getByLabel('Trend metric').selectOption('kcalPerSolidMeal'); await w(300);
+  check('30 a metric with no values says so instead of drawing zeros', /No value this day/.test(await strip()), await strip());
+  await opt('Show average line');
+  check('30 an undefined average draws no line', !/avg /.test(await p.locator('#insights-panel svg[role=img]').evaluate(e => e.textContent)));
+  await opt('Show average line');
+  // Single point, and a very large value
+  await fresh(); await one(1, 123456); await p.goto(B + '/insights'); await resetInsights(); await p.reload(); await w(1100); t = await body();
+  check('30 a very large value is grouped and does not break the layout', t.includes('Avg. daily calories 123,456 kcal') && await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), t.slice(0, 300));
+  // An entry just before local midnight belongs to yesterday, one just after belongs to today
+  await fresh(); const mid = new Date(); mid.setHours(0, 0, 0, 0);
+  const atTime = (ms, kcal) => api('POST', '/entries', { who: 'baby', kind: 'meal', time: new Date(ms).toISOString(), items: [{ raw: 'x', foodName: 'Test food', qty: 1, unit: 'serving', kcal, manualKcal: true }], groups: [{ kind: 'bowl', fraction: 1 }] });
+  await atTime(mid.getTime() - 60000, 111); await atTime(mid.getTime() + 60000, 222);
+  await p.goto(B + '/insights'); await w(1100);
+  check('30 local midnight: 23:59 yesterday is in the completed days, 00:01 today is not', (await body()).includes('Avg. daily calories 111 kcal Per logged day (1)') && (await strip()).startsWith(`${sd(day(1))} · 111 kcal`), (await body()).slice(0, 300));
+  await opt('Include today');
+  check('30 local midnight: with today included both days count', (await body()).includes('Avg. daily calories 167 kcal Per logged day (2)'), (await body()).slice(0, 300));
+  await resetInsights();
 });
 
 await step('31 insights reactions', async () => {
